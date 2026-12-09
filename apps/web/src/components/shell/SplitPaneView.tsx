@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   Bot,
   Calendar,
+  CalendarRange,
   CheckSquare,
   Clapperboard,
   FilePenLine,
@@ -52,16 +53,16 @@ function makeOptionalLazy(globKey: string, title: string, path: string): Compone
   return function OptionalWorkspaceFallback() {
     const navigate = useNavigate();
     return (
-      <div className="grid gap-3 rounded-2xl border border-border bg-card p-6 text-center">
-        <p className="font-display text-base font-semibold text-heading">{title}</p>
-        <p className="text-xs text-ardoise dark:text-muted-foreground">
+      <div className="grid gap-3 rounded-[10px] border border-border bg-card p-6 text-center">
+        <p className="text-[15px] font-semibold tracking-[-0.01em] text-heading">{title}</p>
+        <p className="text-xs text-muted-foreground">
           Open this workspace directly to view or author live records.
         </p>
         <div className="pt-1">
           <button
             type="button"
             onClick={() => void navigate(path)}
-            className="inline-flex h-8 items-center rounded-full bg-averse px-4 text-xs font-semibold text-white hover:bg-averse-mid dark:bg-pousse dark:text-averse"
+            className="inline-flex h-8 items-center rounded-[6px] bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Open {title}
           </button>
@@ -76,6 +77,7 @@ const LazyDocs = lazy(() => import('@/routes/macro/docs'));
 const LazyTasks = lazy(() => import('@/routes/macro/tasks'));
 const LazyCalendar = lazy(() => import('@/routes/macro/calendar'));
 const LazyCrm = lazy(() => import('@/routes/gtm/crm'));
+const LazyEvents = lazy(() => import('@/routes/gtm/events'));
 const LazyInbox = lazy(() => import('@/routes/gtm/inbox'));
 const LazyOutbound = lazy(() => import('@/routes/gtm/outbound'));
 const LazyAgent = lazy(() => import('@/routes/gtm/agent'));
@@ -88,6 +90,7 @@ const LazyLandings = makeOptionalLazy('../../routes/landings.tsx', 'Landing Page
 export const SPLIT_ROUTE_SPECS: readonly SplitRouteSpec[] = [
   { path: '/chat', label: 'Messages', icon: MessageSquare, Component: LazyChat },
   { path: '/gtm/crm', label: 'Contacts & Deals', icon: Kanban, Component: LazyCrm },
+  { path: '/gtm/events', label: 'Event Planning', icon: CalendarRange, Component: LazyEvents },
   { path: '/sign', label: 'E-Signature', icon: FilePenLine, Component: LazySign },
   { path: '/landings', label: 'Landing Pages', icon: Globe, Component: LazyLandings },
   { path: '/docs', label: 'Docs', icon: FileText, Component: LazyDocs },
@@ -127,9 +130,9 @@ class SplitErrorBoundary extends Component<
   override render() {
     if (this.state.hasError) {
       return (
-        <div className="rounded-2xl border border-border bg-card p-6 text-center">
+        <div className="rounded-[10px] border border-border bg-card p-6 text-center">
           <p className="text-sm font-semibold text-heading">Could not render split view</p>
-          <p className="mt-1 text-xs text-ardoise dark:text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             Try switching to another workspace in the pane header above.
           </p>
         </div>
@@ -143,9 +146,9 @@ function SplitSkeleton() {
   return (
     <div role="status" aria-live="polite" className="grid gap-4 p-4">
       <span className="sr-only">Loading split view</span>
-      <Skeleton className="h-8 w-48" />
-      <Skeleton className="h-36 w-full rounded-2xl" />
-      <Skeleton className="h-44 w-full rounded-2xl" />
+      <Skeleton className="h-7 w-48 rounded-[6px]" />
+      <Skeleton className="h-36 w-full rounded-[10px]" />
+      <Skeleton className="h-44 w-full rounded-[10px]" />
     </div>
   );
 }
@@ -191,24 +194,28 @@ export function SplitPaneView() {
         isRightActive ? 'opacity-100' : 'opacity-90',
       )}
     >
-      {/* Slim 40px Split View Header */}
+      {/* Calm 46px Hairline Split View Header matching Topbar */}
       <div
         className={cn(
-          'flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3',
-          isRightActive
-            ? 'border-averse/25 bg-card dark:border-pousse/35'
-            : 'border-border bg-bruine/45 dark:bg-card/70',
+          'flex h-[46px] shrink-0 items-center justify-between gap-2 border-b border-border px-3.5 transition-colors',
+          isRightActive ? 'bg-card' : 'bg-surface-subtle/75',
         )}
       >
         <div className="flex min-w-0 items-center gap-2">
           <span
             aria-hidden="true"
             className={cn(
-              'size-2 shrink-0 rounded-full transition-colors',
-              isRightActive ? 'bg-pousse' : 'bg-ardoise/40',
+              'size-1.5 shrink-0 rounded-full transition-colors',
+              isRightActive ? 'bg-primary' : 'bg-border-strong',
             )}
           />
-          <ActiveIcon className="size-3.5 shrink-0 text-ardoise dark:text-pousse" aria-hidden="true" />
+          <ActiveIcon
+            className={cn(
+              'size-3.5 shrink-0 transition-colors',
+              isRightActive ? 'text-heading' : 'text-muted-foreground',
+            )}
+            aria-hidden="true"
+          />
           <label className="sr-only" htmlFor="elephant-split-route-select">
             Switch split view workspace
           </label>
@@ -216,7 +223,7 @@ export function SplitPaneView() {
             id="elephant-split-route-select"
             value={currentSpec.path}
             onChange={(event) => setSplitRoute(event.target.value)}
-            className="h-7 max-w-[12rem] truncate rounded-md border border-transparent bg-transparent pr-5 text-xs font-semibold text-heading transition-colors hover:border-border hover:bg-accent focus-visible:border-ring focus-visible:outline-none"
+            className="h-7 max-w-[13rem] truncate rounded-[6px] border border-transparent bg-transparent pr-5 text-[13px] font-semibold tracking-[-0.01em] text-heading transition-colors hover:border-border hover:bg-surface-subtle focus-visible:border-ring focus-visible:outline-none"
           >
             {SPLIT_ROUTE_SPECS.map((spec) => (
               <option key={spec.path} value={spec.path}>
@@ -232,7 +239,7 @@ export function SplitPaneView() {
             onClick={handleSwap}
             title="Swap left and right panes"
             aria-label="Swap left and right panes"
-            className="inline-flex size-7 items-center justify-center rounded-md text-ardoise transition-colors hover:bg-accent hover:text-heading dark:text-muted-foreground"
+            className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
           >
             <ArrowLeftRight className="size-3.5" aria-hidden="true" />
           </button>
@@ -241,7 +248,7 @@ export function SplitPaneView() {
             onClick={handleExpandFull}
             title="Open as full page"
             aria-label="Open split pane as full page"
-            className="inline-flex size-7 items-center justify-center rounded-md text-ardoise transition-colors hover:bg-accent hover:text-heading dark:text-muted-foreground"
+            className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
           >
             <Maximize2 className="size-3.5" aria-hidden="true" />
           </button>
@@ -250,7 +257,7 @@ export function SplitPaneView() {
             onClick={closeSplit}
             title="Close split pane (\\)"
             aria-label="Close split pane"
-            className="inline-flex size-7 items-center justify-center rounded-md text-ardoise transition-colors hover:bg-accent hover:text-heading dark:text-muted-foreground"
+            className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
           >
             <X className="size-3.5" aria-hidden="true" />
           </button>

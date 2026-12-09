@@ -16,6 +16,13 @@ import {
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { ReelTray } from '@/components/share/ReelTray';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Toaster } from '@/components/ui/toast';
@@ -47,7 +54,42 @@ const SHORTCUTS_LIST = [
   { keys: ']', label: 'Toggle Workspace Inspector' },
   { keys: '⌘.', label: 'Toggle Sidebar' },
   { keys: '⇧Esc', label: 'Zen Focus Mode' },
+  { keys: '?', label: 'Keyboard Shortcuts' },
 ] as const;
+
+const NAVIGATION_CHORD_SHORTCUTS: ReadonlyArray<{ keys: readonly string[]; label: string }> = [
+  { keys: ['G', 'H'], label: 'Home' },
+  { keys: ['G', 'M'], label: 'Messages' },
+  { keys: ['G', 'I'], label: 'Inbox' },
+  { keys: ['G', 'K'], label: 'Calendar' },
+  { keys: ['G', 'D'], label: 'Docs' },
+  { keys: ['G', 'T'], label: 'Tasks' },
+  { keys: ['G', 'O'], label: 'LinkedIn & Outreach' },
+  { keys: ['G', 'C'], label: 'Contacts & Deals' },
+  { keys: ['G', 'E'], label: 'Event Planning' },
+  { keys: ['G', 'L'], label: 'Landing Pages' },
+  { keys: ['G', 'A'], label: 'Elephant AI' },
+  { keys: ['G', 'S'], label: 'E-Signature' },
+  { keys: ['G', 'V'], label: 'Videos' },
+];
+
+const WORKSPACE_CONTROL_SHORTCUTS: ReadonlyArray<{ keys: readonly string[]; label: string }> = [
+  { keys: ['⌘K'], label: 'Command Palette & Elephant AI' },
+  { keys: ['C'], label: 'Quick Create' },
+  { keys: ['\\'], label: 'Toggle Split View' },
+  { keys: [']'], label: 'Toggle Workspace Inspector' },
+  { keys: ['⌘.'], label: 'Toggle Sidebar' },
+  { keys: ['⇧Esc'], label: 'Zen Focus Mode' },
+  { keys: ['?'], label: 'Keyboard Shortcuts' },
+];
+
+const TRIAGE_SHORTCUTS: ReadonlyArray<{ keys: readonly string[]; label: string }> = [
+  { keys: ['J'], label: 'Next item in queue or list' },
+  { keys: ['K'], label: 'Previous item in queue or list' },
+  { keys: ['↑', '↓'], label: 'Navigate command results' },
+  { keys: ['↵'], label: 'Open selected item' },
+  { keys: ['Esc'], label: 'Close dialog or cancel chord' },
+];
 
 const QUICK_SPLIT_DESTINATIONS = [
   { label: 'Event Planning', route: '/gtm/events', icon: CalendarRange },
@@ -61,6 +103,124 @@ const QUICK_SPLIT_DESTINATIONS = [
   { label: 'Elephant AI', route: '/gtm/agent', icon: Bot },
 ] as const;
 
+function ShortcutKeyGroup({ keys }: { keys: readonly string[] }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1">
+      {keys.map((key) => (
+        <kbd key={key} className="studio-kbd">
+          {key}
+        </kbd>
+      ))}
+    </span>
+  );
+}
+
+function KeyboardShortcutsModal() {
+  const { shortcutsOpen, setShortcutsOpen } = useWorkspace();
+
+  return (
+    <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+      <DialogContent
+        hideClose
+        className="max-w-2xl gap-0 overflow-hidden rounded-[12px] border border-border bg-card p-0 shadow-pop sm:p-0"
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-border bg-surface-subtle px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-[7px] border border-border bg-card text-heading">
+              <Keyboard className="size-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <DialogTitle className="text-[15px] font-semibold tracking-[-0.01em] text-heading">
+                Keyboard Shortcuts
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground">
+                Navigate Elephant workspaces, split panes, and triage queues from the keyboard.
+              </DialogDescription>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <kbd className="studio-kbd">?</kbd>
+            <DialogClose
+              aria-label="Close"
+              className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-[var(--surface-3)] hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </DialogClose>
+          </div>
+        </div>
+
+        <div className="grid max-h-[70dvh] grid-cols-1 divide-y divide-border overflow-y-auto sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+          {/* Left Column: Navigation Chords */}
+          <section aria-label="Navigation Chords" className="p-5">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                Navigation Chords
+              </h2>
+              <span className="font-mono text-[10.5px] text-muted-foreground">G then key</span>
+            </div>
+            <ul className="divide-y divide-divider">
+              {NAVIGATION_CHORD_SHORTCUTS.map((item) => (
+                <li
+                  key={item.label}
+                  className="flex items-center justify-between gap-3 py-1.5 text-[12.5px]"
+                >
+                  <span className="truncate text-foreground">{item.label}</span>
+                  <ShortcutKeyGroup keys={item.keys} />
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {/* Right Column: Workspace Controls + Triage */}
+          <div className="flex flex-col divide-y divide-border">
+            <section aria-label="Workspace Controls" className="p-5">
+              <h2 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                Workspace Controls
+              </h2>
+              <ul className="divide-y divide-divider">
+                {WORKSPACE_CONTROL_SHORTCUTS.map((item) => (
+                  <li
+                    key={item.label}
+                    className="flex items-center justify-between gap-3 py-1.5 text-[12.5px]"
+                  >
+                    <span className="truncate text-foreground">{item.label}</span>
+                    <ShortcutKeyGroup keys={item.keys} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            <section aria-label="Triage and Lists" className="p-5">
+              <h2 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                Triage &amp; Lists
+              </h2>
+              <ul className="divide-y divide-divider">
+                {TRIAGE_SHORTCUTS.map((item) => (
+                  <li
+                    key={item.label}
+                    className="flex items-center justify-between gap-3 py-1.5 text-[12.5px]"
+                  >
+                    <span className="truncate text-foreground">{item.label}</span>
+                    <ShortcutKeyGroup keys={item.keys} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-subtle/60 px-5 py-2.5 text-[11px] text-muted-foreground">
+          <span>Press G followed by a letter within 900ms to jump anywhere.</span>
+          <span className="inline-flex items-center gap-1.5 font-mono">
+            <kbd className="studio-kbd !h-[18px] !px-1 !text-[10px]">Esc</kbd>
+            <span>Close</span>
+          </span>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function FloatingInspectorPanel() {
   const {
     infoPanelOpen,
@@ -70,6 +230,7 @@ function FloatingInspectorPanel() {
     splitRoute,
     inspectorTarget,
     setInspectorTarget,
+    setShortcutsOpen,
   } = useWorkspace();
   const { pathname } = useLocation();
   const { data: user } = useMe();
@@ -204,10 +365,19 @@ function FloatingInspectorPanel() {
 
         {/* Keyboard Cheatsheet */}
         <section className="space-y-2 border-t border-border pt-4">
-          <h2 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-            <Keyboard className="size-3" aria-hidden="true" />
-            <span>Keyboard Shortcuts</span>
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+              <Keyboard className="size-3" aria-hidden="true" />
+              <span>Keyboard Shortcuts</span>
+            </h2>
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              className="text-[11px] font-medium text-link hover:underline"
+            >
+              All chords
+            </button>
+          </div>
           <ul className="grid gap-1">
             {SHORTCUTS_LIST.map((item) => (
               <li
@@ -215,9 +385,7 @@ function FloatingInspectorPanel() {
                 className="flex items-center justify-between rounded-[6px] px-1.5 py-1 text-xs"
               >
                 <span className="text-muted-foreground">{item.label}</span>
-                <kbd className="rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] font-medium text-heading">
-                  {item.keys}
-                </kbd>
+                <kbd className="studio-kbd !h-[18px] !px-1.5 !text-[10px]">{item.keys}</kbd>
               </li>
             ))}
           </ul>
@@ -440,6 +608,7 @@ function AppShellInner() {
 
       <FloatingInspectorPanel />
       <CreateLauncher />
+      <KeyboardShortcutsModal />
 
       {focusMode ? (
         <button

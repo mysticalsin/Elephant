@@ -15,10 +15,12 @@ import {
   Copy,
   Cpu,
   FlaskConical,
+  Layers,
   Plus,
   RefreshCw,
   Route,
   Save,
+  Search,
   ShieldCheck,
   ShieldOff,
   Sparkles,
@@ -28,13 +30,13 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { PageHeader } from '@/components/shell/PageHeader';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input, Label } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
+import { cn } from '@/lib/cn';
 import {
   gtmV2Fetch,
   useCreateGtmSkillExperiment,
@@ -498,8 +500,9 @@ export default function GtmSkillsPage() {
       }),
   });
 
-  // Category filter & playbook drawer state
+  // Category filter, search & playbook drawer state
   const [categoryFilter, setCategoryFilter] = useState<SkillCategoryFilterId>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [inspectedSkill, setInspectedSkill] = useState<InspectedSkill | null>(null);
 
   // Upload SKILL.md state
@@ -547,21 +550,55 @@ export default function GtmSkillsPage() {
     return map;
   }, [cachedSkills]);
 
-  const filteredCachedSkills = useMemo(
-    () =>
-      cachedSkills.filter((skill) =>
-        matchesCategoryFilter(categoryFilter, skill.category, skill.skill_id),
-      ),
-    [cachedSkills, categoryFilter],
+  const distinctCategoryCount = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of cachedSkills) if (s.category) set.add(s.category);
+    for (const r of rainCatalog) if (r.category) set.add(r.category);
+    return set.size;
+  }, [cachedSkills, rainCatalog]);
+
+  const verifiedSignaturesCount = useMemo(
+    () => cachedSkills.filter((s) => !s.kill_switch_revoked && Boolean(s.ed25519_signature)).length,
+    [cachedSkills],
   );
 
-  const filteredRainCatalog = useMemo(
-    () =>
-      rainCatalog.filter((item) =>
-        matchesCategoryFilter(categoryFilter, item.category, item.skill_id),
-      ),
-    [rainCatalog, categoryFilter],
+  const totalRealRoyaltyMicrocents = useMemo(
+    () => royaltyList.reduce((acc, row) => acc + row.real_royalty_microcents, 0),
+    [royaltyList],
   );
+
+  const totalRealSendEvents = useMemo(
+    () => royaltyList.reduce((acc, row) => acc + row.real_send_events, 0),
+    [royaltyList],
+  );
+
+  const filteredCachedSkills = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return cachedSkills.filter((skill) => {
+      if (!matchesCategoryFilter(categoryFilter, skill.category, skill.skill_id)) return false;
+      if (!q) return true;
+      return (
+        skill.skill_id.toLowerCase().includes(q) ||
+        formatPlaybookTitle(skill.skill_id).toLowerCase().includes(q) ||
+        skill.author_name.toLowerCase().includes(q) ||
+        formatPlaybookCategory(skill.category).toLowerCase().includes(q)
+      );
+    });
+  }, [cachedSkills, categoryFilter, searchQuery]);
+
+  const filteredRainCatalog = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return rainCatalog.filter((item) => {
+      if (!matchesCategoryFilter(categoryFilter, item.category, item.skill_id)) return false;
+      if (!q) return true;
+      return (
+        item.skill_id.toLowerCase().includes(q) ||
+        formatPlaybookTitle(item.skill_id).toLowerCase().includes(q) ||
+        item.author_name.toLowerCase().includes(q) ||
+        formatPlaybookCategory(item.category).toLowerCase().includes(q)
+      );
+    });
+  }, [rainCatalog, categoryFilter, searchQuery]);
 
   function openCachedSkillDrawer(skill: CachedSkillRecord) {
     const routing = parseRoutingJson(skill.routing_json);
@@ -804,11 +841,70 @@ export default function GtmSkillsPage() {
     }
   }
 
+  const renderRoyaltyLedgerPanel = () => (
+    <section className="studio-panel overflow-hidden">
+      <div className="studio-panel-h flex-wrap justify-between border-b border-divider">
+        <div>
+          <h2 className="inline-flex items-center gap-1.5">
+            <Coins className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            Rain Royalty Ledger
+          </h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Peer-reviewed attribution ledger separating real outbound sends from zero-cost dry runs.
+          </p>
+        </div>
+        <span className="studio-pill">
+          <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
+          Real sends separated from Dry-run
+        </span>
+      </div>
+
+      {royaltyList.length === 0 ? (
+        <p className="p-5 text-xs text-muted-foreground">No skill royalty events recorded yet.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="studio-tbl">
+            <thead>
+              <tr>
+                <th>Skill</th>
+                <th>Real Send Events</th>
+                <th>Real Royalty Accrued</th>
+                <th>Dry-run Simulated Events</th>
+                <th>Simulated Royalty ($0 billed)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {royaltyList.map((row) => (
+                <tr key={`${row.skill_id}@${row.skill_version}`}>
+                  <td className="font-mono font-medium text-heading">
+                    {row.skill_id}@{row.skill_version}
+                  </td>
+                  <td className="font-mono tabular-nums text-success-text">
+                    {row.real_send_events}
+                  </td>
+                  <td className="font-mono font-semibold tabular-nums text-success-text">
+                    {formatMicrocentsUsd(row.real_royalty_microcents)}
+                  </td>
+                  <td className="font-mono tabular-nums text-muted-foreground">
+                    {row.simulated_events}
+                  </td>
+                  <td className="font-mono tabular-nums text-muted-foreground">
+                    {formatMicrocentsUsd(row.simulated_royalty_microcents)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       <PageHeader
         title="Rain Playbooks"
-        description="32+ reusable outreach, CRO, copy, pricing, AI-SEO, and enterprise sales playbooks grounded in your shared Brand Context."
+        description="Reusable outreach, CRO, copy, pricing, AI-SEO, and enterprise sales playbooks grounded in your shared Brand Context."
         actions={
           <Button size="sm" loading={syncRain.isPending} onClick={() => void handleSyncRain()}>
             <RefreshCw aria-hidden="true" />
@@ -819,182 +915,222 @@ export default function GtmSkillsPage() {
 
       <GtmCoreStatusBanner errors={[catalog.error, experiments.error, royalties.error]} />
 
-      {/* Rain Playbook Library status strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-averse-mid/40 bg-averse px-5 py-3.5 text-xs text-white shadow-xs">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <span className="inline-flex items-center gap-2 font-mono uppercase tracking-[0.14em] text-pousse">
-            <span className="size-1.5 rounded-full bg-pousse" aria-hidden="true" />
-            Active Library · {cachedSkills.length} playbook(s)
-          </span>
-          <span className="font-mono text-bruine/85">
-            Rain Catalog · {rainCatalog.length} verified release(s)
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-mono text-bruine/85">
-            <span className="size-1.5 rounded-full bg-eclaircie" aria-hidden="true" />
-            Rainmakers · Peer-reviewed &amp; attributed
-          </span>
-        </div>
-        <span className="inline-flex items-center rounded-[6px] bg-pousse px-2.5 py-1 font-mono text-[11px] font-semibold text-averse">
-          Verified &amp; Signed
-        </span>
-      </div>
+      {/* Connected 4-Column Hairline Stat Strip */}
+      <section aria-label="Rain Playbooks summary" className="studio-stats">
+        <article className="studio-stat">
+          <p className="studio-stat-k">
+            <Sparkles className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Playbooks Installed</span>
+          </p>
+          <p className="studio-stat-v">{cachedSkills.length}</p>
+          <p className="studio-stat-d">
+            {rainCatalog.length} verified release(s) in Rain catalog
+          </p>
+        </article>
+
+        <article className="studio-stat">
+          <p className="studio-stat-k">
+            <Layers className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Categories</span>
+          </p>
+          <p className="studio-stat-v">{distinctCategoryCount}</p>
+          <p className="studio-stat-d">
+            {SKILL_CATEGORY_FILTERS.length - 1} GTM domains · Brand Context grounded
+          </p>
+        </article>
+
+        <article className="studio-stat">
+          <div className="flex items-center justify-between gap-2">
+            <p className="studio-stat-k">
+              <ShieldCheck className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>Verified Signatures</span>
+            </p>
+            <span className="studio-pill">
+              <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
+              Ed25519
+            </span>
+          </div>
+          <p className="studio-stat-v">{verifiedSignaturesCount}</p>
+          <p className="studio-stat-d">Cryptographically pinned SHA-256 digests</p>
+        </article>
+
+        <article className="studio-stat">
+          <p className="studio-stat-k">
+            <Coins className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Attributed Royalties</span>
+          </p>
+          <p className="studio-stat-v">{formatMicrocentsUsd(totalRealRoyaltyMicrocents)}</p>
+          <p className="studio-stat-d">
+            {totalRealSendEvents} real send events · $0 dry-run billed
+          </p>
+        </article>
+      </section>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
+        <TabsList className="studio-seg flex h-auto w-full flex-wrap gap-0.5 p-0.5 sm:w-fit">
           <TabsTrigger value="catalog">
-            <Sparkles className="mr-1.5 size-4" aria-hidden="true" />
-            Playbooks ({cachedSkills.length || rainCatalog.length})
+            <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
+            Catalog ({cachedSkills.length || rainCatalog.length})
           </TabsTrigger>
           <TabsTrigger value="brand-context">
-            <BookMarked className="mr-1.5 size-4" aria-hidden="true" />
+            <BookMarked className="mr-1.5 size-3.5" aria-hidden="true" />
             Brand Context
           </TabsTrigger>
           <TabsTrigger value="upload">
-            <Upload className="mr-1.5 size-4" aria-hidden="true" />
+            <Upload className="mr-1.5 size-3.5" aria-hidden="true" />
             Add Playbook
           </TabsTrigger>
           <TabsTrigger value="testers">
-            <Cpu className="mr-1.5 size-4" aria-hidden="true" />
+            <Cpu className="mr-1.5 size-3.5" aria-hidden="true" />
             Test &amp; Preview
           </TabsTrigger>
           <TabsTrigger value="experiments">
-            <FlaskConical className="mr-1.5 size-4" aria-hidden="true" />
-            Experiments &amp; Royalties
+            <FlaskConical className="mr-1.5 size-3.5" aria-hidden="true" />
+            A/B Significance &amp; Experiments &amp; Royalties
+          </TabsTrigger>
+          <TabsTrigger value="royalties">
+            <Coins className="mr-1.5 size-3.5" aria-hidden="true" />
+            Royalty Ledger
           </TabsTrigger>
         </TabsList>
 
         {/* Tab 1: Playbook Catalog */}
-        <TabsContent value="catalog" className="space-y-6">
-          {/* Category Filter Pills */}
-          <div
-            className="flex flex-wrap items-center gap-2"
-            role="group"
-            aria-label="Filter playbooks by category"
-          >
-            {SKILL_CATEGORY_FILTERS.map((cat) => {
-              const active = categoryFilter === cat.id;
-              const count = categoryCounts[cat.id];
-              return (
-                <Button
-                  key={cat.id}
-                  size="sm"
-                  variant={active ? 'primary' : 'secondary'}
-                  onClick={() => setCategoryFilter(cat.id)}
-                >
-                  {cat.label}
-                  <span
-                    className={`ml-1.5 rounded-[5px] px-1.5 py-0.5 font-mono text-[10px] ${
+        <TabsContent value="catalog" className="space-y-5">
+          {/* Search Bar + Category Segmented Strip */}
+          <div className="studio-panel flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
+            <div
+              className="flex flex-wrap items-center gap-1"
+              role="group"
+              aria-label="Filter playbooks by category"
+            >
+              {SKILL_CATEGORY_FILTERS.map((cat) => {
+                const active = categoryFilter === cat.id;
+                const count = categoryCounts[cat.id];
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setCategoryFilter(cat.id)}
+                    className={cn(
+                      'inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs font-medium transition-colors',
                       active
-                        ? 'bg-pousse text-averse'
-                        : 'bg-background/80 text-muted-foreground'
-                    }`}
+                        ? 'border-border-strong bg-surface-subtle text-heading'
+                        : 'border-transparent text-muted-foreground hover:bg-surface-subtle/60 hover:text-foreground',
+                    )}
                   >
-                    {count}
-                  </span>
-                </Button>
-              );
-            })}
+                    <span>{cat.label}</span>
+                    <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="Search playbooks"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search playbooks, authors..."
+                className="h-8 w-full rounded-[6px] border border-input bg-background pl-8 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-ring"
+              />
+            </div>
           </div>
 
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-heading">
+              <h2 className="text-[14px] font-semibold text-heading">
                 Installed Playbooks ({filteredCachedSkills.length})
               </h2>
-              <span className="font-mono text-xs text-ardoise dark:text-muted-foreground">
-                Click any playbook card to read its instructions and routing rules
+              <span className="font-mono text-[11px] text-muted-foreground">
+                Click any playbook card to inspect instructions and routing rules
               </span>
             </div>
             {filteredCachedSkills.length === 0 ? (
               <EmptyState
                 icon={Sparkles}
                 title={
-                  categoryFilter === 'all'
+                  categoryFilter === 'all' && !searchQuery.trim()
                     ? 'No playbooks installed yet'
-                    : 'No installed playbooks match this category'
+                    : 'No installed playbooks match your filters'
                 }
                 description={
-                  categoryFilter === 'all'
+                  categoryFilter === 'all' && !searchQuery.trim()
                     ? 'Click Sync Rain Playbooks or add a custom playbook to get started.'
-                    : 'Select All or another category filter above.'
+                    : 'Clear your search query or choose another category above.'
                 }
                 className="py-8"
               />
             ) : (
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {filteredCachedSkills.map((skill, idx) => (
                   <article
                     key={skill.id}
                     onClick={() => openCachedSkillDrawer(skill)}
-                    className="min-w-0 cursor-pointer space-y-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card) transition-all hover:border-averse/40 hover:shadow-md dark:hover:border-pousse/50"
+                    className="flex min-w-0 cursor-pointer flex-col justify-between gap-3 rounded-[10px] border border-border bg-card p-4 transition-colors hover:border-border-strong hover:bg-surface-subtle/35"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-[0.7rem] text-muted-foreground">
-                        Playbook #{String(idx + 1).padStart(2, '0')} · v{skill.version}
-                      </span>
-                      {skill.kill_switch_revoked ? (
-                        <Badge tone="danger" className="shrink-0 rounded-[6px]">
-                          <ShieldOff aria-hidden="true" />
-                          Revoked
-                        </Badge>
-                      ) : (
-                        <Badge tone="success" className="shrink-0 rounded-[6px]">
-                          <ShieldCheck aria-hidden="true" />
-                          Verified
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openCachedSkillDrawer(skill);
-                        }}
-                        className="group block w-full text-left"
-                      >
-                        <span className="block text-[15px] font-bold leading-snug text-heading group-hover:underline">
-                          {formatPlaybookTitle(skill.skill_id)}
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          #{String(idx + 1).padStart(2, '0')} · v{skill.version}
                         </span>
-                        <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
-                          {skill.skill_id}
+                        {skill.kill_switch_revoked ? (
+                          <span className="studio-pill border-danger/30 bg-danger-soft text-danger">
+                            <span className="studio-pill-dot bg-[var(--studio-red)]" aria-hidden="true" />
+                            Revoked
+                          </span>
+                        ) : (
+                          <span className="studio-pill">
+                            <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
+                            Verified
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCachedSkillDrawer(skill);
+                          }}
+                          className="group block w-full text-left"
+                        >
+                          <span className="block text-[14px] font-semibold leading-snug text-heading group-hover:underline">
+                            {formatPlaybookTitle(skill.skill_id)}
+                          </span>
+                          <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                            {skill.skill_id}
+                          </span>
+                        </button>
+                        <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <span className="text-foreground">by {skill.author_name}</span>
+                          <span>·</span>
+                          <span>{formatPlaybookCategory(skill.category)}</span>
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        <span className="studio-pill">{formatPlaybookKind(skill.kind)}</span>
+                        <span className="studio-pill" title={`${skill.royalty_bps} bps`}>
+                          {formatAuthorShare(skill.royalty_bps)}
                         </span>
-                      </button>
-                      <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                        <span className="inline-flex items-center gap-1 text-foreground">
-                          <span
-                            className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
-                            aria-hidden="true"
-                          />
-                          by {skill.author_name}
-                        </span>
-                        <span>·</span>
-                        <span>{formatPlaybookCategory(skill.category)}</span>
-                      </p>
+                        <span className="studio-pill">{formatPlaybookSource(skill.source)}</span>
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-1.5 text-xs">
-                      <Badge
-                        tone="neutral"
-                        className="rounded-[6px] bg-accent font-medium text-accent-foreground"
-                      >
-                        {formatPlaybookKind(skill.kind)}
-                      </Badge>
-                      <Badge
-                        tone="neutral"
-                        title={`${skill.royalty_bps} bps`}
-                        className="rounded-[6px]"
-                      >
-                        {formatAuthorShare(skill.royalty_bps)}
-                      </Badge>
-                      <Badge tone="neutral" className="rounded-[6px]">
-                        {formatPlaybookSource(skill.source)}
-                      </Badge>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <p className="min-w-0 truncate font-mono text-[0.7rem] text-muted-foreground">
+
+                    <div className="flex items-center justify-between gap-2 border-t border-divider pt-2.5">
+                      <p className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">
                         sha:{skill.sha256.slice(0, 12)}
                       </p>
-                      <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[0.7rem] font-medium text-heading">
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-link">
                         <BookOpen className="size-3" aria-hidden="true" />
                         Inspect
                       </span>
@@ -1008,75 +1144,63 @@ export default function GtmSkillsPage() {
           {filteredRainCatalog.length > 0 ? (
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-semibold text-heading">
+                <h2 className="text-[14px] font-semibold text-heading">
                   Rain Playbook Directory ({filteredRainCatalog.length})
                 </h2>
-                <span className="font-mono text-xs text-ardoise dark:text-muted-foreground">
+                <span className="font-mono text-[11px] text-muted-foreground">
                   Verified Rain Drops · Attribution &amp; Royalties
                 </span>
               </div>
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {filteredRainCatalog.map((item, idx) => (
                   <article
                     key={`${item.skill_id}@${item.latest_version}`}
                     onClick={() => openRainSkillDrawer(item)}
-                    className="min-w-0 cursor-pointer space-y-2.5 rounded-3xl border border-border bg-card/80 p-5 transition-all hover:border-averse/40 hover:bg-card dark:hover:border-pousse/50"
+                    className="flex min-w-0 cursor-pointer flex-col justify-between gap-3 rounded-[10px] border border-border bg-card p-4 transition-colors hover:border-border-strong hover:bg-surface-subtle/35"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Badge
-                        tone="neutral"
-                        className="shrink-0 rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
-                      >
-                        Drop #{String(idx + 1).padStart(2, '0')} · v{item.latest_version}
-                      </Badge>
-                      <span
-                        title={`${item.royalty_bps} bps`}
-                        className="text-xs font-medium text-muted-foreground"
-                      >
-                        {formatAuthorShare(item.royalty_bps)}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openRainSkillDrawer(item);
-                      }}
-                      className="group block w-full text-left"
-                    >
-                      <span className="block text-[15px] font-bold leading-snug text-heading group-hover:underline">
-                        {formatPlaybookTitle(item.skill_id)}
-                      </span>
-                      <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
-                        {item.skill_id}
-                      </span>
-                    </button>
-                    <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                      <span className="inline-flex items-center gap-1 text-foreground">
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="studio-pill font-mono text-[10.5px]">
+                          Drop #{String(idx + 1).padStart(2, '0')} · v{item.latest_version}
+                        </span>
                         <span
-                          className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
-                          aria-hidden="true"
-                        />
-                        {item.author_name}
-                      </span>
-                      <span>·</span>
-                      <span>{formatPlaybookCategory(item.category)}</span>
-                    </p>
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <div className="flex flex-wrap gap-1">
-                        <Badge
-                          tone="neutral"
-                          className="rounded-[6px] bg-accent font-medium text-accent-foreground"
+                          title={`${item.royalty_bps} bps`}
+                          className="font-mono text-[11px] text-muted-foreground"
                         >
-                          {formatPlaybookKind(item.kind)}
-                        </Badge>
+                          {formatAuthorShare(item.royalty_bps)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openRainSkillDrawer(item);
+                        }}
+                        className="group block w-full text-left"
+                      >
+                        <span className="block text-[14px] font-semibold leading-snug text-heading group-hover:underline">
+                          {formatPlaybookTitle(item.skill_id)}
+                        </span>
+                        <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                          {item.skill_id}
+                        </span>
+                      </button>
+                      <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                        <span className="text-foreground">{item.author_name}</span>
+                        <span>·</span>
+                        <span>{formatPlaybookCategory(item.category)}</span>
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-2.5">
+                      <div className="flex flex-wrap gap-1">
+                        <span className="studio-pill">{formatPlaybookKind(item.kind)}</span>
                         {item.channels.map((ch) => (
-                          <Badge key={ch} tone="neutral" className="rounded-[6px]">
+                          <span key={ch} className="studio-pill">
                             {formatChannelLabel(ch)}
-                          </Badge>
+                          </span>
                         ))}
                       </div>
-                      <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[0.7rem] font-medium text-heading">
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-link">
                         <BookOpen className="size-3" aria-hidden="true" />
                         Inspect
                       </span>
@@ -1090,236 +1214,257 @@ export default function GtmSkillsPage() {
 
         {/* Tab 2: Add Custom Playbook */}
         <TabsContent value="upload" className="space-y-4">
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <section className="studio-panel">
+            <div className="studio-panel-h flex-wrap justify-between border-b border-divider">
               <div>
-                <h2 className="text-lg font-semibold text-heading">Add Custom Playbook (SKILL.md)</h2>
-                <p className="text-xs text-muted-foreground">
+                <h2>Add Custom Playbook (SKILL.md)</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   Every uploaded playbook is checked automatically by Elephant Safety before being
                   added to your workspace library.
                 </p>
               </div>
-              <Badge
-                tone="neutral"
-                className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-              >
+              <span className="studio-pill font-mono text-[10.5px]">
+                <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
                 Safety Check Enforced
-              </Badge>
+              </span>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <Label htmlFor="skill-industries">Target Industries (CSV)</Label>
-                <Input
-                  id="skill-industries"
-                  value={uploadIndustries}
-                  onChange={(e) => setUploadIndustries(e.target.value)}
-                  className="h-10 text-sm"
-                />
-              </div>
-              <div>
-                <Label htmlFor="skill-personas">Target Personas (CSV)</Label>
-                <Input
-                  id="skill-personas"
-                  value={uploadPersonas}
-                  onChange={(e) => setUploadPersonas(e.target.value)}
-                  className="h-10 text-sm"
-                />
-              </div>
-            </div>
-
-            <div>
-              <Label htmlFor="skill-md-input">Playbook Markdown (SKILL.md)</Label>
-              <textarea
-                id="skill-md-input"
-                rows={10}
-                value={skillMarkdown}
-                onChange={(e) => setSkillMarkdown(e.target.value)}
-                className="w-full rounded-2xl border border-input bg-background p-4 font-mono text-xs text-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-ring"
-              />
-            </div>
-
-            {uploadError ? (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-xs text-danger"
-              >
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <div className="space-y-4 p-4">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <p className="font-semibold">Safety Check Finding</p>
-                  <p className="mt-0.5">{uploadError}</p>
+                  <Label htmlFor="skill-industries" className="mb-1.5 text-xs font-medium text-heading">
+                    Target Industries (CSV)
+                  </Label>
+                  <Input
+                    id="skill-industries"
+                    value={uploadIndustries}
+                    onChange={(e) => setUploadIndustries(e.target.value)}
+                    className="h-9 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="skill-personas" className="mb-1.5 text-xs font-medium text-heading">
+                    Target Personas (CSV)
+                  </Label>
+                  <Input
+                    id="skill-personas"
+                    value={uploadPersonas}
+                    onChange={(e) => setUploadPersonas(e.target.value)}
+                    className="h-9 rounded-[6px] px-2.5 text-xs"
+                  />
                 </div>
               </div>
-            ) : null}
 
-            <div className="flex justify-end">
-              <Button
-                size="sm"
-                loading={uploadSkill.isPending}
-                onClick={() => void handleUploadSkill()}
-              >
-                <Upload aria-hidden="true" />
-                Validate &amp; Save Playbook
-              </Button>
+              <div>
+                <Label htmlFor="skill-md-input" className="mb-1.5 text-xs font-medium text-heading">
+                  Playbook Markdown (SKILL.md)
+                </Label>
+                <textarea
+                  id="skill-md-input"
+                  rows={10}
+                  value={skillMarkdown}
+                  onChange={(e) => setSkillMarkdown(e.target.value)}
+                  className="w-full rounded-[8px] border border-input bg-surface-subtle/50 p-3 font-mono text-xs text-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-ring"
+                />
+              </div>
+
+              {uploadError ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-[8px] border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-xs text-danger"
+                >
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <div>
+                    <p className="font-semibold">Safety Check Finding</p>
+                    <p className="mt-0.5">{uploadError}</p>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="flex justify-end">
+                <Button
+                  size="sm"
+                  loading={uploadSkill.isPending}
+                  onClick={() => void handleUploadSkill()}
+                >
+                  <Upload aria-hidden="true" />
+                  Validate &amp; Save Playbook
+                </Button>
+              </div>
             </div>
           </section>
         </TabsContent>
 
         {/* Tab 3: Scoring Sandbox & Playbook Router Preview */}
-        <TabsContent value="testers" className="grid gap-6 lg:grid-cols-2">
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
-              <Cpu className="size-5 text-primary" aria-hidden="true" />
-              Scoring Rule Sandbox
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Test deterministic fit score rules inside an isolated, zero-network execution sandbox.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-3">
+        <TabsContent value="testers" className="grid gap-4 lg:grid-cols-2">
+          <section className="studio-panel">
+            <div className="studio-panel-h border-b border-divider">
               <div>
-                <Label htmlFor="wasm-skill-id">Playbook ID</Label>
-                <Input
-                  id="wasm-skill-id"
-                  value={wasmSkillId}
-                  onChange={(e) => setWasmSkillId(e.target.value)}
-                  className="h-10 text-sm"
-                />
-              </div>
-              <div>
-                <Label htmlFor="wasm-ver">Version</Label>
-                <Input
-                  id="wasm-ver"
-                  value={wasmVersion}
-                  onChange={(e) => setWasmVersion(e.target.value)}
-                  className="h-10 text-sm"
-                />
-              </div>
-              <div>
-                <Label htmlFor="wasm-input">Input Score</Label>
-                <Input
-                  id="wasm-input"
-                  type="number"
-                  value={wasmInputScore}
-                  onChange={(e) => setWasmInputScore(e.target.value)}
-                  className="h-10 text-sm"
-                />
+                <h2 className="inline-flex items-center gap-1.5">
+                  <Cpu className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  Scoring Rule Sandbox
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Test deterministic fit score rules inside an isolated, zero-network execution
+                  sandbox.
+                </p>
               </div>
             </div>
-            <Button size="sm" loading={wasmEval.isPending} onClick={() => void handleWasmEval()}>
-              Evaluate in Sandbox
-            </Button>
-            {wasmResult ? (
-              <div className="rounded-2xl border border-success-text/30 bg-success-soft p-4 text-xs text-success-text">
-                <p className="inline-flex items-center gap-1.5 font-semibold">
-                  <CheckCircle2 className="size-4" aria-hidden="true" />
-                  {wasmResult.skill_id}@{wasmResult.version}
-                </p>
-                <p className="mt-1 font-mono">
-                  Input {wasmResult.input_score} -&gt; Output {wasmResult.output_score} (
-                  {wasmResult.elapsed_ms} ms)
-                </p>
+            <div className="space-y-3.5 p-4">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <Label htmlFor="wasm-skill-id" className="mb-1.5 text-xs font-medium text-heading">
+                    Playbook ID
+                  </Label>
+                  <Input
+                    id="wasm-skill-id"
+                    value={wasmSkillId}
+                    onChange={(e) => setWasmSkillId(e.target.value)}
+                    className="h-9 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="wasm-ver" className="mb-1.5 text-xs font-medium text-heading">
+                    Version
+                  </Label>
+                  <Input
+                    id="wasm-ver"
+                    value={wasmVersion}
+                    onChange={(e) => setWasmVersion(e.target.value)}
+                    className="h-9 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="wasm-input" className="mb-1.5 text-xs font-medium text-heading">
+                    Input Score
+                  </Label>
+                  <Input
+                    id="wasm-input"
+                    type="number"
+                    value={wasmInputScore}
+                    onChange={(e) => setWasmInputScore(e.target.value)}
+                    className="h-9 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
               </div>
-            ) : null}
+              <Button size="sm" loading={wasmEval.isPending} onClick={() => void handleWasmEval()}>
+                Evaluate in Sandbox
+              </Button>
+              {wasmResult ? (
+                <div className="rounded-[8px] border border-success-text/25 bg-success-soft p-3 text-xs text-success-text">
+                  <p className="inline-flex items-center gap-1.5 font-semibold">
+                    <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                    {wasmResult.skill_id}@{wasmResult.version}
+                  </p>
+                  <p className="mt-1 font-mono">
+                    Input {wasmResult.input_score} -&gt; Output {wasmResult.output_score} (
+                    {wasmResult.elapsed_ms} ms)
+                  </p>
+                </div>
+              ) : null}
+            </div>
           </section>
 
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
-              <Route className="size-5 text-primary" aria-hidden="true" />
-              Playbook Router Preview
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Preview which Rain playbooks Elephant AI picks for any industry, buyer role, channel,
-              and region.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Input
-                aria-label="Router industry"
-                placeholder="Industry"
-                value={routeIndustry}
-                onChange={(e) => setRouteIndustry(e.target.value)}
-                className="h-10 text-sm"
-              />
-              <Input
-                aria-label="Router persona"
-                placeholder="Persona"
-                value={routePersona}
-                onChange={(e) => setRoutePersona(e.target.value)}
-                className="h-10 text-sm"
-              />
-              <Input
-                aria-label="Router channel"
-                placeholder="Channel"
-                value={routeChannel}
-                onChange={(e) => setRouteChannel(e.target.value)}
-                className="h-10 text-sm"
-              />
-              <Input
-                aria-label="Router region"
-                placeholder="Region"
-                value={routeRegion}
-                onChange={(e) => setRouteRegion(e.target.value)}
-                className="h-10 text-sm"
-              />
-            </div>
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={routeSkills.isPending}
-              onClick={() => void handleRouteSkills()}
-            >
-              Preview Playbook Routing
-            </Button>
-            {routeResult ? (
-              <div className="space-y-2">
-                {routeResult.ab_arm ? (
-                  <Badge
-                    tone="neutral"
-                    className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
-                  >
-                    A/B Arm: {routeResult.ab_arm}
-                  </Badge>
-                ) : null}
-                <ul className="space-y-2">
-                  {routeResult.matches.map((match) => (
-                    <li
-                      key={`${match.skill_id}@${match.version}`}
-                      className="rounded-2xl border border-border bg-background/60 p-3 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-semibold text-heading">
-                          {match.skill_id}@{match.version}
-                        </span>
-                        <Badge tone="success" className="rounded-[6px] font-mono">
-                          Score {match.score.toFixed(1)}
-                        </Badge>
-                      </div>
-                      <p className="mt-1 text-muted-foreground">
-                        Reasons: {match.match_reasons.join(' · ') || 'Baseline match'}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
+          <section className="studio-panel">
+            <div className="studio-panel-h border-b border-divider">
+              <div>
+                <h2 className="inline-flex items-center gap-1.5">
+                  <Route className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  Playbook Router Preview
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Preview which Rain playbooks Elephant AI picks for any industry, buyer role,
+                  channel, and region.
+                </p>
               </div>
-            ) : null}
+            </div>
+            <div className="space-y-3.5 p-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                  aria-label="Router industry"
+                  placeholder="Industry"
+                  value={routeIndustry}
+                  onChange={(e) => setRouteIndustry(e.target.value)}
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
+                />
+                <Input
+                  aria-label="Router persona"
+                  placeholder="Persona"
+                  value={routePersona}
+                  onChange={(e) => setRoutePersona(e.target.value)}
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
+                />
+                <Input
+                  aria-label="Router channel"
+                  placeholder="Channel"
+                  value={routeChannel}
+                  onChange={(e) => setRouteChannel(e.target.value)}
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
+                />
+                <Input
+                  aria-label="Router region"
+                  placeholder="Region"
+                  value={routeRegion}
+                  onChange={(e) => setRouteRegion(e.target.value)}
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={routeSkills.isPending}
+                onClick={() => void handleRouteSkills()}
+              >
+                Preview Playbook Routing
+              </Button>
+              {routeResult ? (
+                <div className="space-y-2">
+                  {routeResult.ab_arm ? (
+                    <span className="studio-pill font-mono text-[11px]">
+                      <span className="studio-pill-dot bg-[var(--studio-teal)]" aria-hidden="true" />
+                      A/B Arm: {routeResult.ab_arm}
+                    </span>
+                  ) : null}
+                  <ul className="space-y-2">
+                    {routeResult.matches.map((match) => (
+                      <li
+                        key={`${match.skill_id}@${match.version}`}
+                        className="rounded-[8px] border border-border bg-surface-subtle/60 p-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold text-heading">
+                            {match.skill_id}@{match.version}
+                          </span>
+                          <span className="studio-pill font-mono text-[10.5px]">
+                            <span
+                              className="studio-pill-dot bg-[var(--studio-green)]"
+                              aria-hidden="true"
+                            />
+                            Score {match.score.toFixed(1)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-muted-foreground">
+                          Reasons: {match.match_reasons.join(' · ') || 'Baseline match'}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
           </section>
         </TabsContent>
 
-        {/* Tab: Shared Brand Context (Product Marketing Context) */}
-        <TabsContent value="brand-context" className="space-y-6">
-          <section
-            aria-label="Workspace Brand Context"
-            className="space-y-5 rounded-3xl border border-averse/20 bg-card p-6 shadow-(--shadow-card)"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
+        {/* Tab 4: Shared Brand Context */}
+        <TabsContent value="brand-context" className="space-y-5">
+          <section aria-label="Workspace Brand Context" className="studio-panel">
+            <div className="studio-panel-h flex-wrap justify-between border-b border-divider">
               <div>
-                <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
-                  <BookMarked className="size-3.5" aria-hidden="true" />
-                  Shared Product Marketing Context
-                </p>
-                <h2 className="mt-0.5 text-lg font-semibold text-heading">
+                <h2 className="inline-flex items-center gap-1.5">
+                  <BookMarked className="size-3.5 text-muted-foreground" aria-hidden="true" />
                   Edit Rain Brand Context Once, Ground Every Playbook &amp; Landing Page
                 </h2>
-                <p className="text-xs text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   Canonical ICP, buyer personas, pains, differentiation, proof points, objections,
                   brand voice, verbatim buyer language, and tested learnings shared across Elephant
                   AI and the Rain Advisory Council.
@@ -1327,12 +1472,9 @@ export default function GtmSkillsPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {ctxDraft ? (
-                  <Badge
-                    tone="neutral"
-                    className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
-                  >
+                  <span className="studio-pill font-mono text-[11px]">
                     v{ctxDraft.version} · Updated {ctxDraft.updated_at.slice(0, 10)}
-                  </Badge>
+                  </span>
                 ) : null}
                 <Button
                   size="sm"
@@ -1346,911 +1488,890 @@ export default function GtmSkillsPage() {
               </div>
             </div>
 
-            {brandContextQuery.isLoading && !ctxDraft ? (
-              <p className="text-xs text-muted-foreground">Loading workspace Brand Context...</p>
-            ) : !ctxDraft ? (
-              <EmptyState
-                icon={BookMarked}
-                title="Brand Context unavailable"
-                description="Unable to load shared Product Marketing Context right now. Refresh to retry."
-                className="py-8"
-              />
-            ) : (
-              <div className="space-y-6">
-                {/* Save Revision Note */}
-                <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-background/60 p-3.5">
-                  <Label htmlFor="brand-ctx-note" className="mb-0 shrink-0 text-xs">
-                    Revision Changelog Note:
-                  </Label>
-                  <Input
-                    id="brand-ctx-note"
-                    placeholder="e.g. Sharpened FinTech CFO objection response and proof metrics"
-                    value={ctxChangelogNote}
-                    onChange={(e) => setCtxChangelogNote(e.target.value)}
-                    className="h-9 min-w-[240px] flex-1 text-xs"
-                  />
-                </div>
-
-                {/* Sections 1 & 2: Product Overview + ICP */}
-                <div className="grid gap-5 lg:grid-cols-2">
-                  <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
-                    <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                      1. Product Overview
-                    </h3>
-                    <div>
-                      <Label htmlFor="ctx-one-liner">One-Liner</Label>
-                      <Input
-                        id="ctx-one-liner"
-                        value={ctxDraft.product_overview.one_liner}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            product_overview: {
-                              ...ctxDraft.product_overview,
-                              one_liner: e.target.value,
-                            },
-                          })
-                        }
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="ctx-category">Product Category Shelf</Label>
-                      <Input
-                        id="ctx-category"
-                        value={ctxDraft.product_overview.category}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            product_overview: {
-                              ...ctxDraft.product_overview,
-                              category: e.target.value,
-                            },
-                          })
-                        }
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="ctx-desc">What It Does</Label>
-                      <textarea
-                        id="ctx-desc"
-                        rows={3}
-                        value={ctxDraft.product_overview.description}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            product_overview: {
-                              ...ctxDraft.product_overview,
-                              description: e.target.value,
-                            },
-                          })
-                        }
-                        className="w-full rounded-xl border border-input bg-card p-2.5 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="ctx-biz-model">Business Model &amp; Pricing</Label>
-                      <Input
-                        id="ctx-biz-model"
-                        value={ctxDraft.product_overview.business_model}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            product_overview: {
-                              ...ctxDraft.product_overview,
-                              business_model: e.target.value,
-                            },
-                          })
-                        }
-                        className="h-9 text-xs"
-                      />
-                    </div>
+            <div className="p-4">
+              {brandContextQuery.isLoading && !ctxDraft ? (
+                <p className="text-xs text-muted-foreground">Loading workspace Brand Context...</p>
+              ) : !ctxDraft ? (
+                <EmptyState
+                  icon={BookMarked}
+                  title="Brand Context unavailable"
+                  description="Unable to load shared Product Marketing Context right now. Refresh to retry."
+                  className="py-8"
+                />
+              ) : (
+                <div className="space-y-4">
+                  {/* Save Revision Note */}
+                  <div className="flex flex-wrap items-center gap-2.5 rounded-[8px] border border-border bg-surface-subtle/60 p-3">
+                    <Label htmlFor="brand-ctx-note" className="mb-0 shrink-0 text-xs font-medium text-heading">
+                      Revision Changelog Note:
+                    </Label>
+                    <Input
+                      id="brand-ctx-note"
+                      placeholder="e.g. Sharpened FinTech CFO objection response and proof metrics"
+                      value={ctxChangelogNote}
+                      onChange={(e) => setCtxChangelogNote(e.target.value)}
+                      className="h-8 min-w-[240px] flex-1 rounded-[6px] px-2.5 text-xs"
+                    />
                   </div>
 
-                  <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
-                    <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                      2. Ideal Customer Profile (ICP)
-                    </h3>
-                    <div>
-                      <Label htmlFor="ctx-target-cos">Target Companies</Label>
-                      <Input
-                        id="ctx-target-cos"
-                        value={ctxDraft.icp.target_companies}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            icp: { ...ctxDraft.icp, target_companies: e.target.value },
-                          })
-                        }
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="ctx-decision-makers">Decision Makers</Label>
-                      <Input
-                        id="ctx-decision-makers"
-                        value={ctxDraft.icp.decision_makers}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            icp: { ...ctxDraft.icp, decision_makers: e.target.value },
-                          })
-                        }
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="ctx-use-case">Primary Use Case</Label>
-                      <Input
-                        id="ctx-use-case"
-                        value={ctxDraft.icp.primary_use_case}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            icp: { ...ctxDraft.icp, primary_use_case: e.target.value },
-                          })
-                        }
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="ctx-jtbd">Jobs to Be Done (one per line)</Label>
-                      <textarea
-                        id="ctx-jtbd"
-                        rows={3}
-                        value={arrayToLines(ctxDraft.icp.jobs_to_be_done)}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            icp: { ...ctxDraft.icp, jobs_to_be_done: linesToArray(e.target.value) },
-                          })
-                        }
-                        className="w-full rounded-xl border border-input bg-card p-2.5 text-xs"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Sections 3 & 4: Pains + Differentiation & Proof */}
-                <div className="grid gap-5 lg:grid-cols-2">
-                  <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
-                    <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                      3. Problems, Pain Points &amp; Alternatives
-                    </h3>
-                    <div>
-                      <Label htmlFor="ctx-core-pain">Core Buyer Problem</Label>
-                      <textarea
-                        id="ctx-core-pain"
-                        rows={2}
-                        value={ctxDraft.pains.core_problem}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            pains: { ...ctxDraft.pains, core_problem: e.target.value },
-                          })
-                        }
-                        className="w-full rounded-xl border border-input bg-card p-2.5 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="ctx-alt-gaps">Why Alternatives Fall Short (one per line)</Label>
-                      <textarea
-                        id="ctx-alt-gaps"
-                        rows={3}
-                        value={arrayToLines(ctxDraft.pains.alternative_gaps)}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            pains: {
-                              ...ctxDraft.pains,
-                              alternative_gaps: linesToArray(e.target.value),
-                            },
-                          })
-                        }
-                        className="w-full rounded-xl border border-input bg-card p-2.5 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="ctx-cost-inaction">Cost of Inaction</Label>
-                      <Input
-                        id="ctx-cost-inaction"
-                        value={ctxDraft.pains.cost_of_inaction}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            pains: { ...ctxDraft.pains, cost_of_inaction: e.target.value },
-                          })
-                        }
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
-                    <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                      4. Differentiation &amp; Verified Proof Points
-                    </h3>
-                    <div>
-                      <Label htmlFor="ctx-diffs">Key Differentiators (one per line)</Label>
-                      <textarea
-                        id="ctx-diffs"
-                        rows={3}
-                        value={arrayToLines(ctxDraft.differentiation.key_differentiators)}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            differentiation: {
-                              ...ctxDraft.differentiation,
-                              key_differentiators: linesToArray(e.target.value),
-                            },
-                          })
-                        }
-                        className="w-full rounded-xl border border-input bg-card p-2.5 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="ctx-proof-metrics">Verified Proof Metrics (one per line)</Label>
-                      <textarea
-                        id="ctx-proof-metrics"
-                        rows={3}
-                        value={arrayToLines(ctxDraft.proof_points.metrics)}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            proof_points: {
-                              ...ctxDraft.proof_points,
-                              metrics: linesToArray(e.target.value),
-                            },
-                          })
-                        }
-                        className="w-full rounded-xl border border-input bg-card p-2.5 text-xs"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Sections 5 & 6: Brand Voice + Verbatim Buyer Language */}
-                <div className="grid gap-5 lg:grid-cols-2">
-                  <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
-                    <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                      5. Brand Voice &amp; Vocabulary Rules
-                    </h3>
-                    <div>
-                      <Label htmlFor="ctx-voice-attrs">Voice Attributes (one per line)</Label>
-                      <textarea
-                        id="ctx-voice-attrs"
-                        rows={3}
-                        value={arrayToLines(ctxDraft.brand_voice.attributes)}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            brand_voice: {
-                              ...ctxDraft.brand_voice,
-                              attributes: linesToArray(e.target.value),
-                            },
-                          })
-                        }
-                        className="w-full rounded-xl border border-input bg-card p-2.5 text-xs"
-                      />
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
+                  {/* Sections 1 & 2: Product Overview + ICP */}
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="space-y-3 rounded-[8px] border border-border bg-surface-subtle/40 p-3.5">
+                      <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                        1. Product Overview
+                      </h3>
                       <div>
-                        <Label htmlFor="ctx-terms-use">Terms We Own (CSV)</Label>
+                        <Label htmlFor="ctx-one-liner" className="mb-1 text-xs">One-Liner</Label>
                         <Input
-                          id="ctx-terms-use"
-                          value={ctxDraft.brand_voice.terms_to_use.join(', ')}
+                          id="ctx-one-liner"
+                          value={ctxDraft.product_overview.one_liner}
                           onChange={(e) =>
                             setCtxDraft({
                               ...ctxDraft,
-                              brand_voice: {
-                                ...ctxDraft.brand_voice,
-                                terms_to_use: e.target.value
-                                  .split(',')
-                                  .map((s) => s.trim())
-                                  .filter(Boolean),
+                              product_overview: {
+                                ...ctxDraft.product_overview,
+                                one_liner: e.target.value,
                               },
                             })
                           }
-                          className="h-9 text-xs"
+                          className="h-8 rounded-[6px] px-2.5 text-xs"
                         />
                       </div>
                       <div>
-                        <Label htmlFor="ctx-terms-avoid">Banned Phrases (CSV)</Label>
+                        <Label htmlFor="ctx-category" className="mb-1 text-xs">
+                          Product Category Shelf
+                        </Label>
                         <Input
-                          id="ctx-terms-avoid"
-                          value={ctxDraft.brand_voice.terms_to_avoid.join(', ')}
+                          id="ctx-category"
+                          value={ctxDraft.product_overview.category}
                           onChange={(e) =>
                             setCtxDraft({
                               ...ctxDraft,
-                              brand_voice: {
-                                ...ctxDraft.brand_voice,
-                                terms_to_avoid: e.target.value
-                                  .split(',')
-                                  .map((s) => s.trim())
-                                  .filter(Boolean),
+                              product_overview: {
+                                ...ctxDraft.product_overview,
+                                category: e.target.value,
                               },
                             })
                           }
-                          className="h-9 text-xs"
+                          className="h-8 rounded-[6px] px-2.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="ctx-desc" className="mb-1 text-xs">What It Does</Label>
+                        <textarea
+                          id="ctx-desc"
+                          rows={3}
+                          value={ctxDraft.product_overview.description}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              product_overview: {
+                                ...ctxDraft.product_overview,
+                                description: e.target.value,
+                              },
+                            })
+                          }
+                          className="w-full rounded-[6px] border border-input bg-card p-2 text-xs text-foreground"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="ctx-biz-model" className="mb-1 text-xs">
+                          Business Model &amp; Pricing
+                        </Label>
+                        <Input
+                          id="ctx-biz-model"
+                          value={ctxDraft.product_overview.business_model}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              product_overview: {
+                                ...ctxDraft.product_overview,
+                                business_model: e.target.value,
+                              },
+                            })
+                          }
+                          className="h-8 rounded-[6px] px-2.5 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-3 rounded-[8px] border border-border bg-surface-subtle/40 p-3.5">
+                      <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                        2. Ideal Customer Profile (ICP)
+                      </h3>
+                      <div>
+                        <Label htmlFor="ctx-target-cos" className="mb-1 text-xs">Target Companies</Label>
+                        <Input
+                          id="ctx-target-cos"
+                          value={ctxDraft.icp.target_companies}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              icp: { ...ctxDraft.icp, target_companies: e.target.value },
+                            })
+                          }
+                          className="h-8 rounded-[6px] px-2.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="ctx-decision-makers" className="mb-1 text-xs">
+                          Decision Makers
+                        </Label>
+                        <Input
+                          id="ctx-decision-makers"
+                          value={ctxDraft.icp.decision_makers}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              icp: { ...ctxDraft.icp, decision_makers: e.target.value },
+                            })
+                          }
+                          className="h-8 rounded-[6px] px-2.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="ctx-use-case" className="mb-1 text-xs">Primary Use Case</Label>
+                        <Input
+                          id="ctx-use-case"
+                          value={ctxDraft.icp.primary_use_case}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              icp: { ...ctxDraft.icp, primary_use_case: e.target.value },
+                            })
+                          }
+                          className="h-8 rounded-[6px] px-2.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="ctx-jtbd" className="mb-1 text-xs">
+                          Jobs to Be Done (one per line)
+                        </Label>
+                        <textarea
+                          id="ctx-jtbd"
+                          rows={3}
+                          value={arrayToLines(ctxDraft.icp.jobs_to_be_done)}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              icp: { ...ctxDraft.icp, jobs_to_be_done: linesToArray(e.target.value) },
+                            })
+                          }
+                          className="w-full rounded-[6px] border border-input bg-card p-2 text-xs text-foreground"
                         />
                       </div>
                     </div>
                   </div>
 
-                  <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
-                    <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                      6. Verbatim Buyer Language &amp; Anti-Personas
-                    </h3>
-                    <div>
-                      <Label htmlFor="ctx-verbatim-prob">
-                        How Buyers Describe the Problem (one quote per line)
-                      </Label>
-                      <textarea
-                        id="ctx-verbatim-prob"
-                        rows={3}
-                        value={arrayToLines(ctxDraft.verbatim_buyer_language.problem_phrases)}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            verbatim_buyer_language: {
-                              ...ctxDraft.verbatim_buyer_language,
-                              problem_phrases: linesToArray(e.target.value),
-                            },
-                          })
-                        }
-                        className="w-full rounded-xl border border-input bg-card p-2.5 text-xs"
-                      />
+                  {/* Sections 3 & 4: Pains + Differentiation & Proof */}
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="space-y-3 rounded-[8px] border border-border bg-surface-subtle/40 p-3.5">
+                      <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                        3. Problems, Pain Points &amp; Alternatives
+                      </h3>
+                      <div>
+                        <Label htmlFor="ctx-core-pain" className="mb-1 text-xs">Core Buyer Problem</Label>
+                        <textarea
+                          id="ctx-core-pain"
+                          rows={2}
+                          value={ctxDraft.pains.core_problem}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              pains: { ...ctxDraft.pains, core_problem: e.target.value },
+                            })
+                          }
+                          className="w-full rounded-[6px] border border-input bg-card p-2 text-xs text-foreground"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="ctx-alt-gaps" className="mb-1 text-xs">
+                          Why Alternatives Fall Short (one per line)
+                        </Label>
+                        <textarea
+                          id="ctx-alt-gaps"
+                          rows={3}
+                          value={arrayToLines(ctxDraft.pains.alternative_gaps)}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              pains: {
+                                ...ctxDraft.pains,
+                                alternative_gaps: linesToArray(e.target.value),
+                              },
+                            })
+                          }
+                          className="w-full rounded-[6px] border border-input bg-card p-2 text-xs text-foreground"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="ctx-cost-inaction" className="mb-1 text-xs">Cost of Inaction</Label>
+                        <Input
+                          id="ctx-cost-inaction"
+                          value={ctxDraft.pains.cost_of_inaction}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              pains: { ...ctxDraft.pains, cost_of_inaction: e.target.value },
+                            })
+                          }
+                          className="h-8 rounded-[6px] px-2.5 text-xs"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <Label htmlFor="ctx-anti-personas">Anti-Personas (Not a Fit, one per line)</Label>
-                      <textarea
-                        id="ctx-anti-personas"
-                        rows={2}
-                        value={arrayToLines(ctxDraft.anti_personas)}
-                        onChange={(e) =>
-                          setCtxDraft({
-                            ...ctxDraft,
-                            anti_personas: linesToArray(e.target.value),
-                          })
-                        }
-                        className="w-full rounded-xl border border-input bg-card p-2.5 text-xs"
-                      />
+
+                    <div className="space-y-3 rounded-[8px] border border-border bg-surface-subtle/40 p-3.5">
+                      <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                        4. Differentiation &amp; Verified Proof Points
+                      </h3>
+                      <div>
+                        <Label htmlFor="ctx-diffs" className="mb-1 text-xs">
+                          Key Differentiators (one per line)
+                        </Label>
+                        <textarea
+                          id="ctx-diffs"
+                          rows={3}
+                          value={arrayToLines(ctxDraft.differentiation.key_differentiators)}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              differentiation: {
+                                ...ctxDraft.differentiation,
+                                key_differentiators: linesToArray(e.target.value),
+                              },
+                            })
+                          }
+                          className="w-full rounded-[6px] border border-input bg-card p-2 text-xs text-foreground"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="ctx-proof-metrics" className="mb-1 text-xs">
+                          Verified Proof Metrics (one per line)
+                        </Label>
+                        <textarea
+                          id="ctx-proof-metrics"
+                          rows={3}
+                          value={arrayToLines(ctxDraft.proof_points.metrics)}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              proof_points: {
+                                ...ctxDraft.proof_points,
+                                metrics: linesToArray(e.target.value),
+                              },
+                            })
+                          }
+                          className="w-full rounded-[6px] border border-input bg-card p-2 text-xs text-foreground"
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Section 7: Buyer Personas & Objections Snapshot */}
-                <div className="grid gap-5 lg:grid-cols-2">
-                  <div className="space-y-2.5 rounded-2xl border border-border bg-background/60 p-4 text-xs">
-                    <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                      7. Active Buying Committee Personas ({ctxDraft.personas.length})
-                    </h3>
-                    <div className="space-y-2">
-                      {ctxDraft.personas.map((per, idx) => (
-                        <div key={`per-${idx}`} className="rounded-xl border border-border bg-card p-3">
-                          <p className="font-semibold text-heading">{per.role}</p>
-                          <p className="mt-0.5 text-muted-foreground">
-                            <strong className="text-foreground">Cares about:</strong> {per.cares_about}
-                          </p>
-                          <p className="mt-0.5 text-muted-foreground">
-                            <strong className="text-foreground">Promised value:</strong>{' '}
-                            {per.promised_value}
-                          </p>
+                  {/* Sections 5 & 6: Brand Voice + Verbatim Buyer Language */}
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="space-y-3 rounded-[8px] border border-border bg-surface-subtle/40 p-3.5">
+                      <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                        5. Brand Voice &amp; Vocabulary Rules
+                      </h3>
+                      <div>
+                        <Label htmlFor="ctx-voice-attrs" className="mb-1 text-xs">
+                          Voice Attributes (one per line)
+                        </Label>
+                        <textarea
+                          id="ctx-voice-attrs"
+                          rows={3}
+                          value={arrayToLines(ctxDraft.brand_voice.attributes)}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              brand_voice: {
+                                ...ctxDraft.brand_voice,
+                                attributes: linesToArray(e.target.value),
+                              },
+                            })
+                          }
+                          className="w-full rounded-[6px] border border-input bg-card p-2 text-xs text-foreground"
+                        />
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <Label htmlFor="ctx-terms-use" className="mb-1 text-xs">Terms We Own (CSV)</Label>
+                          <Input
+                            id="ctx-terms-use"
+                            value={ctxDraft.brand_voice.terms_to_use.join(', ')}
+                            onChange={(e) =>
+                              setCtxDraft({
+                                ...ctxDraft,
+                                brand_voice: {
+                                  ...ctxDraft.brand_voice,
+                                  terms_to_use: e.target.value
+                                    .split(',')
+                                    .map((s) => s.trim())
+                                    .filter(Boolean),
+                                },
+                              })
+                            }
+                            className="h-8 rounded-[6px] px-2.5 text-xs"
+                          />
                         </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5 rounded-2xl border border-border bg-background/60 p-4 text-xs">
-                    <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                      8. Top Sales Objections ({ctxDraft.objections.length})
-                    </h3>
-                    <div className="space-y-2">
-                      {ctxDraft.objections.map((obj, idx) => (
-                        <div key={`obj-${idx}`} className="rounded-xl border border-border bg-card p-3">
-                          <p className="font-semibold text-heading">&ldquo;{obj.objection}&rdquo;</p>
-                          <p className="mt-0.5 text-muted-foreground">{obj.response}</p>
+                        <div>
+                          <Label htmlFor="ctx-terms-avoid" className="mb-1 text-xs">
+                            Banned Phrases (CSV)
+                          </Label>
+                          <Input
+                            id="ctx-terms-avoid"
+                            value={ctxDraft.brand_voice.terms_to_avoid.join(', ')}
+                            onChange={(e) =>
+                              setCtxDraft({
+                                ...ctxDraft,
+                                brand_voice: {
+                                  ...ctxDraft.brand_voice,
+                                  terms_to_avoid: e.target.value
+                                    .split(',')
+                                    .map((s) => s.trim())
+                                    .filter(Boolean),
+                                },
+                              })
+                            }
+                            className="h-8 rounded-[6px] px-2.5 text-xs"
+                          />
                         </div>
-                      ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-3 rounded-[8px] border border-border bg-surface-subtle/40 p-3.5">
+                      <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                        6. Verbatim Buyer Language &amp; Anti-Personas
+                      </h3>
+                      <div>
+                        <Label htmlFor="ctx-verbatim-prob" className="mb-1 text-xs">
+                          How Buyers Describe the Problem (one quote per line)
+                        </Label>
+                        <textarea
+                          id="ctx-verbatim-prob"
+                          rows={3}
+                          value={arrayToLines(ctxDraft.verbatim_buyer_language.problem_phrases)}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              verbatim_buyer_language: {
+                                ...ctxDraft.verbatim_buyer_language,
+                                problem_phrases: linesToArray(e.target.value),
+                              },
+                            })
+                          }
+                          className="w-full rounded-[6px] border border-input bg-card p-2 text-xs text-foreground"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="ctx-anti-personas" className="mb-1 text-xs">
+                          Anti-Personas (Not a Fit, one per line)
+                        </Label>
+                        <textarea
+                          id="ctx-anti-personas"
+                          rows={2}
+                          value={arrayToLines(ctxDraft.anti_personas)}
+                          onChange={(e) =>
+                            setCtxDraft({
+                              ...ctxDraft,
+                              anti_personas: linesToArray(e.target.value),
+                            })
+                          }
+                          className="w-full rounded-[6px] border border-input bg-card p-2 text-xs text-foreground"
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Section 9: Shipped GTM Learnings + Changelog */}
-                <div className="grid gap-5 lg:grid-cols-[2fr_1fr]">
-                  <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4 text-xs">
-                    <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                      9. Tested GTM Learnings ({ctxDraft.learnings.length})
-                    </h3>
-                    <div className="grid gap-2 sm:grid-cols-3">
-                      <Input
-                        aria-label="New learning statement"
-                        placeholder="Tested insight (specific enough to change a draft)"
-                        value={newLearningText}
-                        onChange={(e) => setNewLearningText(e.target.value)}
-                        className="h-9 text-xs sm:col-span-2"
-                      />
-                      <Input
-                        aria-label="Learning applies to"
-                        placeholder="Applies to channels"
-                        value={newLearningApplies}
-                        onChange={(e) => setNewLearningApplies(e.target.value)}
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Input
-                        aria-label="Learning evidence"
-                        placeholder="Evidence (e.g. +18% replies across 420 contacts, 3 weeks)"
-                        value={newLearningEvidence}
-                        onChange={(e) => setNewLearningEvidence(e.target.value)}
-                        className="h-9 min-w-[200px] flex-1 text-xs"
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        disabled={!newLearningText.trim()}
-                        onClick={handleAddBrandLearning}
-                      >
-                        <Plus className="size-3.5" aria-hidden="true" />
-                        Add Learning
-                      </Button>
-                    </div>
-                    <div className="space-y-2">
-                      {ctxDraft.learnings.map((item, idx) => (
-                        <div
-                          key={`lrn-${idx}`}
-                          className="flex items-start justify-between gap-2 rounded-xl border border-border bg-card p-3"
-                        >
-                          <div className="space-y-0.5">
-                            <p className="font-semibold text-heading">{item.learning}</p>
-                            <p className="text-[11px] text-muted-foreground">
-                              {item.date} · {item.evidence} · Applies to: {item.applies_to}
+                  {/* Sections 7 & 8: Buyer Personas & Objections */}
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="space-y-2.5 rounded-[8px] border border-border bg-surface-subtle/40 p-3.5 text-xs">
+                      <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                        7. Active Buying Committee Personas ({ctxDraft.personas.length})
+                      </h3>
+                      <div className="space-y-2">
+                        {ctxDraft.personas.map((per, idx) => (
+                          <div key={`per-${idx}`} className="rounded-[8px] border border-border bg-card p-3">
+                            <p className="font-semibold text-heading">{per.role}</p>
+                            <p className="mt-0.5 text-muted-foreground">
+                              <strong className="text-foreground">Cares about:</strong> {per.cares_about}
+                            </p>
+                            <p className="mt-0.5 text-muted-foreground">
+                              <strong className="text-foreground">Promised value:</strong>{' '}
+                              {per.promised_value}
                             </p>
                           </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <Badge tone="success" className="rounded-[6px] font-mono text-[10px]">
-                              {item.status}
-                            </Badge>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 px-1.5 text-muted-foreground hover:text-danger"
-                              aria-label="Remove learning"
-                              onClick={() =>
-                                setCtxDraft({
-                                  ...ctxDraft,
-                                  learnings: ctxDraft.learnings.filter((_, i) => i !== idx),
-                                })
-                              }
-                            >
-                              <Trash2 className="size-3.5" aria-hidden="true" />
-                            </Button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5 rounded-[8px] border border-border bg-surface-subtle/40 p-3.5 text-xs">
+                      <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                        8. Top Sales Objections ({ctxDraft.objections.length})
+                      </h3>
+                      <div className="space-y-2">
+                        {ctxDraft.objections.map((obj, idx) => (
+                          <div key={`obj-${idx}`} className="rounded-[8px] border border-border bg-card p-3">
+                            <p className="font-semibold text-heading">&ldquo;{obj.objection}&rdquo;</p>
+                            <p className="mt-0.5 text-muted-foreground">{obj.response}</p>
                           </div>
-                        </div>
-                      ))}
+                        ))}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="space-y-2.5 rounded-2xl border border-border bg-background/60 p-4 text-xs">
-                    <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                      10. Version Changelog
-                    </h3>
-                    <ul className="space-y-2">
-                      {ctxDraft.changelog.slice(0, 8).map((entry) => (
-                        <li
-                          key={`chg-${entry.version}`}
-                          className="rounded-xl border border-border bg-card p-2.5"
+                  {/* Sections 9 & 10: Shipped GTM Learnings + Changelog */}
+                  <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+                    <div className="space-y-3 rounded-[8px] border border-border bg-surface-subtle/40 p-3.5 text-xs">
+                      <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                        9. Tested GTM Learnings ({ctxDraft.learnings.length})
+                      </h3>
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        <Input
+                          aria-label="New learning statement"
+                          placeholder="Tested insight (specific enough to change a draft)"
+                          value={newLearningText}
+                          onChange={(e) => setNewLearningText(e.target.value)}
+                          className="h-8 rounded-[6px] px-2.5 text-xs sm:col-span-2"
+                        />
+                        <Input
+                          aria-label="Learning applies to"
+                          placeholder="Applies to channels"
+                          value={newLearningApplies}
+                          onChange={(e) => setNewLearningApplies(e.target.value)}
+                          className="h-8 rounded-[6px] px-2.5 text-xs"
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Input
+                          aria-label="Learning evidence"
+                          placeholder="Evidence (e.g. +18% replies across 420 contacts, 3 weeks)"
+                          value={newLearningEvidence}
+                          onChange={(e) => setNewLearningEvidence(e.target.value)}
+                          className="h-8 min-w-[200px] flex-1 rounded-[6px] px-2.5 text-xs"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          disabled={!newLearningText.trim()}
+                          onClick={handleAddBrandLearning}
                         >
-                          <span className="font-mono text-[11px] font-semibold text-heading">
-                            v{entry.version} · {entry.date}
-                          </span>
-                          <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            {entry.summary}
-                          </p>
-                        </li>
-                      ))}
-                    </ul>
+                          <Plus className="size-3.5" aria-hidden="true" />
+                          Add Learning
+                        </Button>
+                      </div>
+                      <div className="space-y-2">
+                        {ctxDraft.learnings.map((item, idx) => (
+                          <div
+                            key={`lrn-${idx}`}
+                            className="flex items-start justify-between gap-2 rounded-[8px] border border-border bg-card p-3"
+                          >
+                            <div className="space-y-0.5">
+                              <p className="font-semibold text-heading">{item.learning}</p>
+                              <p className="text-[11px] text-muted-foreground">
+                                {item.date} · {item.evidence} · Applies to: {item.applies_to}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <span className="studio-pill font-mono text-[10px]">
+                                <span
+                                  className="studio-pill-dot bg-[var(--studio-green)]"
+                                  aria-hidden="true"
+                                />
+                                {item.status}
+                              </span>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-1.5 text-muted-foreground hover:text-danger"
+                                aria-label="Remove learning"
+                                onClick={() =>
+                                  setCtxDraft({
+                                    ...ctxDraft,
+                                    learnings: ctxDraft.learnings.filter((_, i) => i !== idx),
+                                  })
+                                }
+                              >
+                                <Trash2 className="size-3.5" aria-hidden="true" />
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5 rounded-[8px] border border-border bg-surface-subtle/40 p-3.5 text-xs">
+                      <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                        10. Version Changelog
+                      </h3>
+                      <ul className="space-y-2">
+                        {ctxDraft.changelog.slice(0, 8).map((entry) => (
+                          <li
+                            key={`chg-${entry.version}`}
+                            className="rounded-[8px] border border-border bg-card p-2.5"
+                          >
+                            <span className="font-mono text-[11px] font-semibold text-heading">
+                              v{entry.version} · {entry.date}
+                            </span>
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              {entry.summary}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </section>
         </TabsContent>
 
-        {/* Tab 4: Skill A/B Experiments & Rain Royalty Ledger */}
-        <TabsContent value="experiments" className="space-y-6">
+        {/* Tab 5: A/B Significance, Skill Experiments & Rain Royalty Ledger */}
+        <TabsContent value="experiments" className="space-y-5">
           {/* Statistical A/B Sample-Size, Duration & ICE Calculator */}
-          <section
-            aria-label="Statistical A/B and ICE Calculator"
-            className="space-y-4 rounded-3xl border border-averse/20 bg-card p-6 shadow-(--shadow-card)"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
+          <section aria-label="Statistical A/B and ICE Calculator" className="studio-panel">
+            <div className="studio-panel-h flex-wrap justify-between border-b border-divider">
               <div>
-                <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
-                  <Calculator className="size-3.5" aria-hidden="true" />
-                  Statistical Rigor &amp; Backlog Scoring
-                </p>
-                <h2 className="mt-0.5 text-lg font-semibold text-heading">
+                <h2 className="inline-flex items-center gap-1.5">
+                  <Calculator className="size-3.5 text-muted-foreground" aria-hidden="true" />
                   Statistical A/B Sample-Size, Duration &amp; ICE Calculator
                 </h2>
-                <p className="text-xs text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   Pre-commit exact two-proportion Z-test sample targets with Bonferroni multi-arm
                   adjustment and prioritize hypotheses via ICE scoring before launch.
                 </p>
               </div>
-              <Badge
-                tone="neutral"
-                className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
-              >
-                Two-Proportion Z-Test
-              </Badge>
+              <span className="studio-pill font-mono text-[10.5px]">Two-Proportion Z-Test</span>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-              <div>
-                <Label htmlFor="ab-baseline">Baseline Rate (%)</Label>
-                <Input
-                  id="ab-baseline"
-                  type="number"
-                  step="0.1"
-                  min={0.1}
-                  max={99}
-                  value={abBaselinePct}
-                  onChange={(e) => setAbBaselinePct(e.target.value)}
-                  className="h-10 text-sm"
-                />
-              </div>
-              <div>
-                <Label htmlFor="ab-mde">Relative Lift MDE (%)</Label>
-                <Input
-                  id="ab-mde"
-                  type="number"
-                  step="1"
-                  min={1}
-                  max={500}
-                  value={abMdeRelPct}
-                  onChange={(e) => setAbMdeRelPct(e.target.value)}
-                  className="h-10 text-sm"
-                />
-              </div>
-              <div>
-                <Label htmlFor="ab-daily">Daily Visitors / Contacts</Label>
-                <Input
-                  id="ab-daily"
-                  type="number"
-                  min={1}
-                  value={abDailyVisitors}
-                  onChange={(e) => setAbDailyVisitors(e.target.value)}
-                  className="h-10 text-sm"
-                />
-              </div>
-              <div>
-                <Label htmlFor="ab-variants">Total Variants</Label>
-                <select
-                  id="ab-variants"
-                  value={abVariants}
-                  onChange={(e) => setAbVariants(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
-                >
-                  <option value="2">2 (A/B)</option>
-                  <option value="3">3 (A/B/C)</option>
-                  <option value="4">4 (A/B/C/D)</option>
-                </select>
-              </div>
-              <div>
-                <Label htmlFor="ab-confidence">Confidence (%)</Label>
-                <select
-                  id="ab-confidence"
-                  value={abConfidencePct}
-                  onChange={(e) => setAbConfidencePct(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
-                >
-                  <option value="90">90%</option>
-                  <option value="95">95% (Standard)</option>
-                  <option value="99">99% (Strict)</option>
-                </select>
-              </div>
-              <div>
-                <Label htmlFor="ab-power">Statistical Power (%)</Label>
-                <select
-                  id="ab-power"
-                  value={abPowerPct}
-                  onChange={(e) => setAbPowerPct(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
-                >
-                  <option value="80">80% (Standard)</option>
-                  <option value="85">85%</option>
-                  <option value="90">90%</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid gap-3 rounded-2xl border border-border bg-background/60 p-4 sm:grid-cols-4">
-              <div>
-                <Label htmlFor="ice-impact">ICE Impact (1-10)</Label>
-                <Input
-                  id="ice-impact"
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={iceImpact}
-                  onChange={(e) => setIceImpact(e.target.value)}
-                  className="h-9 text-sm"
-                />
-              </div>
-              <div>
-                <Label htmlFor="ice-confidence">ICE Confidence (1-10)</Label>
-                <Input
-                  id="ice-confidence"
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={iceConfidence}
-                  onChange={(e) => setIceConfidence(e.target.value)}
-                  className="h-9 text-sm"
-                />
-              </div>
-              <div>
-                <Label htmlFor="ice-ease">ICE Ease (1-10)</Label>
-                <Input
-                  id="ice-ease"
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={iceEase}
-                  onChange={(e) => setIceEase(e.target.value)}
-                  className="h-9 text-sm"
-                />
-              </div>
-              <div className="flex items-end justify-end">
-                <Button
-                  size="sm"
-                  className="w-full"
-                  loading={runAbCalc.isPending}
-                  onClick={() => void handleComputeAbSample()}
-                >
-                  <Calculator className="size-3.5" aria-hidden="true" />
-                  Calculate Sample &amp; ICE
-                </Button>
-              </div>
-            </div>
-
-            {abResult ? (
-              <div className="space-y-3">
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                  <div className="rounded-2xl border border-border bg-background/60 p-3.5">
-                    <p className="font-mono text-[10px] uppercase text-muted-foreground">
-                      Sample per Arm
-                    </p>
-                    <p className="mt-1 font-mono text-xl font-bold tabular-nums text-heading">
-                      {abResult.sample_per_arm.toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-border bg-background/60 p-3.5">
-                    <p className="font-mono text-[10px] uppercase text-muted-foreground">
-                      Total Sample ({abResult.variants} arms)
-                    </p>
-                    <p className="mt-1 font-mono text-xl font-bold tabular-nums text-heading">
-                      {abResult.total_sample.toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-border bg-background/60 p-3.5">
-                    <p className="font-mono text-[10px] uppercase text-muted-foreground">
-                      Estimated Duration
-                    </p>
-                    <p className="mt-1 font-mono text-xl font-bold tabular-nums text-heading">
-                      {abResult.estimated_days}d
-                    </p>
-                    <p className="font-mono text-[10px] text-muted-foreground">
-                      Min cycle: {abResult.recommended_min_days}d
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-border bg-background/60 p-3.5">
-                    <p className="font-mono text-[10px] uppercase text-muted-foreground">
-                      Target Rate (+MDE)
-                    </p>
-                    <p className="mt-1 font-mono text-xl font-bold tabular-nums text-heading">
-                      {(abResult.target_rate * 100).toFixed(2)}%
-                    </p>
-                    <p className="font-mono text-[10px] text-muted-foreground">
-                      +{(abResult.mde_absolute_delta * 100).toFixed(2)} pp delta
-                    </p>
-                  </div>
-                  <div className="rounded-2xl border border-success-text/25 bg-success-soft/40 p-3.5">
-                    <p className="font-mono text-[10px] uppercase text-success-text">
-                      ICE Priority Score
-                    </p>
-                    <p className="mt-1 font-mono text-xl font-bold tabular-nums text-heading">
-                      {abResult.ice.score.toFixed(2)} / 10
-                    </p>
-                    <p className="font-mono text-[10px] text-success-text">
-                      {abResult.ice.priority_tier.replace(/_/g, ' ')}
-                    </p>
-                  </div>
+            <div className="space-y-4 p-4">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                <div>
+                  <Label htmlFor="ab-baseline" className="mb-1.5 text-xs">Baseline Rate (%)</Label>
+                  <Input
+                    id="ab-baseline"
+                    type="number"
+                    step="0.1"
+                    min={0.1}
+                    max={99}
+                    value={abBaselinePct}
+                    onChange={(e) => setAbBaselinePct(e.target.value)}
+                    className="h-9 rounded-[6px] px-2.5 text-xs"
+                  />
                 </div>
+                <div>
+                  <Label htmlFor="ab-mde" className="mb-1.5 text-xs">Relative Lift MDE (%)</Label>
+                  <Input
+                    id="ab-mde"
+                    type="number"
+                    step="1"
+                    min={1}
+                    max={500}
+                    value={abMdeRelPct}
+                    onChange={(e) => setAbMdeRelPct(e.target.value)}
+                    className="h-9 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="ab-daily" className="mb-1.5 text-xs">Daily Visitors / Contacts</Label>
+                  <Input
+                    id="ab-daily"
+                    type="number"
+                    min={1}
+                    value={abDailyVisitors}
+                    onChange={(e) => setAbDailyVisitors(e.target.value)}
+                    className="h-9 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="ab-variants" className="mb-1.5 text-xs">Total Variants</Label>
+                  <select
+                    id="ab-variants"
+                    value={abVariants}
+                    onChange={(e) => setAbVariants(e.target.value)}
+                    className="h-9 w-full rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
+                  >
+                    <option value="2">2 (A/B)</option>
+                    <option value="3">3 (A/B/C)</option>
+                    <option value="4">4 (A/B/C/D)</option>
+                  </select>
+                </div>
+                <div>
+                  <Label htmlFor="ab-confidence" className="mb-1.5 text-xs">Confidence (%)</Label>
+                  <select
+                    id="ab-confidence"
+                    value={abConfidencePct}
+                    onChange={(e) => setAbConfidencePct(e.target.value)}
+                    className="h-9 w-full rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
+                  >
+                    <option value="90">90%</option>
+                    <option value="95">95% (Standard)</option>
+                    <option value="99">99% (Strict)</option>
+                  </select>
+                </div>
+                <div>
+                  <Label htmlFor="ab-power" className="mb-1.5 text-xs">Statistical Power (%)</Label>
+                  <select
+                    id="ab-power"
+                    value={abPowerPct}
+                    onChange={(e) => setAbPowerPct(e.target.value)}
+                    className="h-9 w-full rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
+                  >
+                    <option value="80">80% (Standard)</option>
+                    <option value="85">85%</option>
+                    <option value="90">90%</option>
+                  </select>
+                </div>
+              </div>
 
-                <div
-                  role="status"
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs ${
-                    abResult.feasibility === 'feasible'
-                      ? 'border-success-text/30 bg-success-soft/45 text-success-text'
-                      : abResult.feasibility === 'extended_duration'
-                        ? 'border-warning-text/30 bg-warning-soft/45 text-warning-text'
-                        : 'border-danger/35 bg-danger-soft/45 text-danger'
-                  }`}
-                >
-                  <p className="flex-1">{abResult.peeking_warning}</p>
+              <div className="grid gap-3 rounded-[8px] border border-border bg-surface-subtle/60 p-3.5 sm:grid-cols-4">
+                <div>
+                  <Label htmlFor="ice-impact" className="mb-1 text-xs">ICE Impact (1-10)</Label>
+                  <Input
+                    id="ice-impact"
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={iceImpact}
+                    onChange={(e) => setIceImpact(e.target.value)}
+                    className="h-8 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="ice-confidence" className="mb-1 text-xs">ICE Confidence (1-10)</Label>
+                  <Input
+                    id="ice-confidence"
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={iceConfidence}
+                    onChange={(e) => setIceConfidence(e.target.value)}
+                    className="h-8 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="ice-ease" className="mb-1 text-xs">ICE Ease (1-10)</Label>
+                  <Input
+                    id="ice-ease"
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={iceEase}
+                    onChange={(e) => setIceEase(e.target.value)}
+                    className="h-8 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
+                <div className="flex items-end justify-end">
                   <Button
                     size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                      setExpMinSample(String(Math.max(100, abResult.sample_per_arm)));
-                      toast.success({
-                        title: `Applied ${Math.max(100, abResult.sample_per_arm).toLocaleString()} sample/arm to experiment form`,
-                      });
-                    }}
+                    className="h-8 w-full"
+                    loading={runAbCalc.isPending}
+                    onClick={() => void handleComputeAbSample()}
                   >
-                    Apply Sample Size
+                    <Calculator className="size-3.5" aria-hidden="true" />
+                    Calculate Sample &amp; ICE
                   </Button>
                 </div>
               </div>
-            ) : null}
-          </section>
 
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-heading">Skill A/B Experiments</h2>
-              <Badge
-                tone="neutral"
-                className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-              >
-                Minimum sample: 100 / arm
-              </Badge>
-            </div>
-            <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-7">
-              <Input
-                aria-label="Experiment name"
-                placeholder="Experiment name"
-                value={expName}
-                onChange={(e) => setExpName(e.target.value)}
-                className="h-10 text-sm lg:col-span-2"
-              />
-              <Input
-                aria-label="Segment key"
-                placeholder="Segment key"
-                value={expSegment}
-                onChange={(e) => setExpSegment(e.target.value)}
-                className="h-10 text-sm"
-              />
-              <Input
-                aria-label="Control skill"
-                placeholder="Control skill@ver"
-                value={expControlId}
-                onChange={(e) => setExpControlId(e.target.value)}
-                className="h-10 text-sm"
-              />
-              <Input
-                aria-label="Control version"
-                value={expControlVer}
-                onChange={(e) => setExpControlVer(e.target.value)}
-                className="h-10 text-sm"
-              />
-              <Input
-                aria-label="Treatment skill"
-                value={expTreatId}
-                onChange={(e) => setExpTreatId(e.target.value)}
-                className="h-10 text-sm"
-              />
-              <div className="flex gap-1.5">
-                <Input
-                  aria-label="Treatment version"
-                  value={expTreatVer}
-                  onChange={(e) => setExpTreatVer(e.target.value)}
-                  className="h-10 text-sm"
-                />
-                <Input
-                  aria-label="Minimum sample per arm"
-                  type="number"
-                  min={100}
-                  value={expMinSample}
-                  onChange={(e) => setExpMinSample(e.target.value)}
-                  className="h-10 w-20 text-sm"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end">
-              <Button
-                size="sm"
-                loading={createExperiment.isPending}
-                onClick={() => void handleCreateExperiment()}
-              >
-                Create Experiment
-              </Button>
-            </div>
-
-            {experimentList.length > 0 ? (
-              <div className="grid gap-3 md:grid-cols-2">
-                {experimentList.map((exp) => (
-                  <div
-                    key={exp.id}
-                    className="rounded-2xl border border-border bg-background/60 p-4 text-xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-heading">{exp.name}</span>
-                      <Badge
-                        tone={exp.status === 'running' ? 'success' : 'neutral'}
-                        className="rounded-[6px] font-mono"
-                      >
-                        {exp.status}
-                      </Badge>
+              {abResult ? (
+                <div className="space-y-3">
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+                    <div className="rounded-[8px] border border-border bg-surface-subtle/50 p-3">
+                      <p className="font-mono text-[10.5px] uppercase text-muted-foreground">
+                        Sample per Arm
+                      </p>
+                      <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-heading">
+                        {abResult.sample_per_arm.toLocaleString()}
+                      </p>
                     </div>
-                    <p className="mt-1 font-mono text-muted-foreground">
-                      Control: {exp.control_skill_id}@{exp.control_version} vs Treatment:{' '}
-                      {exp.treatment_skill_id}@{exp.treatment_version}
-                    </p>
-                    <p className="mt-1 text-muted-foreground">
-                      Segment: {exp.segment_key} · min_sample_per_arm = {exp.min_sample_per_arm}
-                    </p>
+                    <div className="rounded-[8px] border border-border bg-surface-subtle/50 p-3">
+                      <p className="font-mono text-[10.5px] uppercase text-muted-foreground">
+                        Total Sample ({abResult.variants} arms)
+                      </p>
+                      <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-heading">
+                        {abResult.total_sample.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-border bg-surface-subtle/50 p-3">
+                      <p className="font-mono text-[10.5px] uppercase text-muted-foreground">
+                        Estimated Duration
+                      </p>
+                      <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-heading">
+                        {abResult.estimated_days}d
+                      </p>
+                      <p className="font-mono text-[10.5px] text-muted-foreground">
+                        Min cycle: {abResult.recommended_min_days}d
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-border bg-surface-subtle/50 p-3">
+                      <p className="font-mono text-[10.5px] uppercase text-muted-foreground">
+                        Target Rate (+MDE)
+                      </p>
+                      <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-heading">
+                        {(abResult.target_rate * 100).toFixed(2)}%
+                      </p>
+                      <p className="font-mono text-[10.5px] text-muted-foreground">
+                        +{(abResult.mde_absolute_delta * 100).toFixed(2)} pp delta
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-success-text/25 bg-success-soft/45 p-3">
+                      <p className="font-mono text-[10.5px] uppercase text-success-text">
+                        ICE Priority Score
+                      </p>
+                      <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-heading">
+                        {abResult.ice.score.toFixed(2)} / 10
+                      </p>
+                      <p className="font-mono text-[10.5px] text-success-text">
+                        {abResult.ice.priority_tier.replace(/_/g, ' ')}
+                      </p>
+                    </div>
                   </div>
-                ))}
-              </div>
-            ) : null}
+
+                  <div
+                    role="status"
+                    className={cn(
+                      'flex flex-wrap items-center justify-between gap-3 rounded-[8px] border px-3.5 py-2.5 text-xs',
+                      abResult.feasibility === 'feasible'
+                        ? 'border-success-text/30 bg-success-soft/50 text-success-text'
+                        : abResult.feasibility === 'extended_duration'
+                          ? 'border-warning-text/30 bg-warning-soft/50 text-warning-text'
+                          : 'border-danger/30 bg-danger-soft/50 text-danger',
+                    )}
+                  >
+                    <p className="flex-1">{abResult.peeking_warning}</p>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setExpMinSample(String(Math.max(100, abResult.sample_per_arm)));
+                        toast.success({
+                          title: `Applied ${Math.max(100, abResult.sample_per_arm).toLocaleString()} sample/arm to experiment form`,
+                        });
+                      }}
+                    >
+                      Apply Sample Size
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </section>
 
-          <section className="space-y-3 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
-                <Coins className="size-5 text-primary" aria-hidden="true" />
-                Rain Royalty Ledger
-              </h2>
-              <Badge tone="success" className="rounded-[6px]">
-                Real sends separated from Dry-run
-              </Badge>
+          {/* Skill A/B Experiments */}
+          <section className="studio-panel">
+            <div className="studio-panel-h flex-wrap justify-between border-b border-divider">
+              <h2>Skill A/B Experiments</h2>
+              <span className="studio-pill font-mono text-[10.5px]">Minimum sample: 100 / arm</span>
             </div>
 
-            {royaltyList.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No skill royalty events recorded yet.</p>
-            ) : (
-              <div className="overflow-x-auto rounded-2xl border border-border">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-muted/60 text-muted-foreground">
-                    <tr>
-                      <th className="px-4 py-2.5 font-semibold">Skill</th>
-                      <th className="px-4 py-2.5 font-semibold">Real Send Events</th>
-                      <th className="px-4 py-2.5 font-semibold">Real Royalty Accrued</th>
-                      <th className="px-4 py-2.5 font-semibold">Dry-run Simulated Events</th>
-                      <th className="px-4 py-2.5 font-semibold">Simulated Royalty ($0 billed)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {royaltyList.map((row) => (
-                      <tr key={`${row.skill_id}@${row.skill_version}`}>
-                        <td className="px-4 py-2.5 font-mono font-semibold text-heading">
-                          {row.skill_id}@{row.skill_version}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-success-text">
-                          {row.real_send_events}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono font-semibold text-success-text">
-                          {formatMicrocentsUsd(row.real_royalty_microcents)}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-muted-foreground">
-                          {row.simulated_events}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-muted-foreground">
-                          {formatMicrocentsUsd(row.simulated_royalty_microcents)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            <div className="space-y-4 p-4">
+              <div className="grid gap-2.5 md:grid-cols-3 lg:grid-cols-7">
+                <Input
+                  aria-label="Experiment name"
+                  placeholder="Experiment name"
+                  value={expName}
+                  onChange={(e) => setExpName(e.target.value)}
+                  className="h-9 rounded-[6px] px-2.5 text-xs lg:col-span-2"
+                />
+                <Input
+                  aria-label="Segment key"
+                  placeholder="Segment key"
+                  value={expSegment}
+                  onChange={(e) => setExpSegment(e.target.value)}
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
+                />
+                <Input
+                  aria-label="Control skill"
+                  placeholder="Control skill@ver"
+                  value={expControlId}
+                  onChange={(e) => setExpControlId(e.target.value)}
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
+                />
+                <Input
+                  aria-label="Control version"
+                  value={expControlVer}
+                  onChange={(e) => setExpControlVer(e.target.value)}
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
+                />
+                <Input
+                  aria-label="Treatment skill"
+                  value={expTreatId}
+                  onChange={(e) => setExpTreatId(e.target.value)}
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
+                />
+                <div className="flex gap-1.5">
+                  <Input
+                    aria-label="Treatment version"
+                    value={expTreatVer}
+                    onChange={(e) => setExpTreatVer(e.target.value)}
+                    className="h-9 rounded-[6px] px-2.5 text-xs"
+                  />
+                  <Input
+                    aria-label="Minimum sample per arm"
+                    type="number"
+                    min={100}
+                    value={expMinSample}
+                    onChange={(e) => setExpMinSample(e.target.value)}
+                    className="h-9 w-20 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
               </div>
-            )}
+              <div className="flex justify-end">
+                <Button
+                  size="sm"
+                  loading={createExperiment.isPending}
+                  onClick={() => void handleCreateExperiment()}
+                >
+                  Create Experiment
+                </Button>
+              </div>
+
+              {experimentList.length > 0 ? (
+                <div className="grid gap-2.5 md:grid-cols-2">
+                  {experimentList.map((exp) => (
+                    <div
+                      key={exp.id}
+                      className="rounded-[8px] border border-border bg-surface-subtle/50 p-3.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-heading">{exp.name}</span>
+                        <span className="studio-pill font-mono text-[10.5px]">
+                          <span
+                            className={cn(
+                              'studio-pill-dot',
+                              exp.status === 'running'
+                                ? 'bg-[var(--studio-green)]'
+                                : 'bg-[var(--studio-gray)]',
+                            )}
+                            aria-hidden="true"
+                          />
+                          {exp.status}
+                        </span>
+                      </div>
+                      <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                        Control: {exp.control_skill_id}@{exp.control_version} vs Treatment:{' '}
+                        {exp.treatment_skill_id}@{exp.treatment_version}
+                      </p>
+                      <p className="mt-1 text-muted-foreground">
+                        Segment: {exp.segment_key} · min_sample_per_arm = {exp.min_sample_per_arm}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </section>
+
+          {renderRoyaltyLedgerPanel()}
+        </TabsContent>
+
+        {/* Tab 6: Dedicated Royalty Ledger view */}
+        <TabsContent value="royalties" className="space-y-4">
+          {renderRoyaltyLedgerPanel()}
         </TabsContent>
       </Tabs>
 
@@ -2266,37 +2387,38 @@ export default function GtmSkillsPage() {
           className="w-[min(40rem,calc(100%-1.5rem))] overflow-y-auto p-6"
         >
           {inspectedSkill ? (
-            <div className="space-y-6 pr-2">
-              <div className="space-y-2 border-b border-border pb-4 pr-8">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge
-                    tone={inspectedSkill.kill_switch_revoked ? 'danger' : 'success'}
-                    className="rounded-[6px]"
-                  >
+            <div className="space-y-5 pr-2">
+              <div className="space-y-2 border-b border-divider pb-4 pr-8">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="studio-pill">
+                    <span
+                      className={cn(
+                        'studio-pill-dot',
+                        inspectedSkill.kill_switch_revoked
+                          ? 'bg-[var(--studio-red)]'
+                          : 'bg-[var(--studio-green)]',
+                      )}
+                      aria-hidden="true"
+                    />
                     {inspectedSkill.kill_switch_revoked ? (
                       <>
-                        <ShieldOff aria-hidden="true" />
+                        <ShieldOff className="size-3" aria-hidden="true" />
                         Revoked
                       </>
                     ) : (
                       <>
-                        <ShieldCheck aria-hidden="true" />
+                        <ShieldCheck className="size-3" aria-hidden="true" />
                         Ed25519 Verified
                       </>
                     )}
-                  </Badge>
-                  <Badge
-                    tone="neutral"
-                    className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-                  >
+                  </span>
+                  <span className="studio-pill font-mono text-[11px]">
                     v{inspectedSkill.version}
-                  </Badge>
-                  <Badge tone="neutral" className="rounded-[6px] font-medium">
-                    {formatPlaybookKind(inspectedSkill.kind)}
-                  </Badge>
+                  </span>
+                  <span className="studio-pill">{formatPlaybookKind(inspectedSkill.kind)}</span>
                 </div>
                 <div>
-                  <SheetTitle className="text-lg font-bold text-heading">
+                  <SheetTitle className="text-[17px] font-semibold text-heading">
                     {formatPlaybookTitle(inspectedSkill.skill_id)}
                   </SheetTitle>
                   <p className="mt-0.5 font-mono text-xs text-muted-foreground">
@@ -2304,13 +2426,7 @@ export default function GtmSkillsPage() {
                   </p>
                 </div>
                 <SheetDescription className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 text-foreground">
-                    <span
-                      className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
-                      aria-hidden="true"
-                    />
-                    Author: {inspectedSkill.author_name}
-                  </span>
+                  <span className="text-foreground">Author: {inspectedSkill.author_name}</span>
                   <span>·</span>
                   <span>{formatPlaybookCategory(inspectedSkill.category)}</span>
                   <span>·</span>
@@ -2321,14 +2437,14 @@ export default function GtmSkillsPage() {
               </div>
 
               {/* Cryptographic Pinning */}
-              <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
-                <p className="font-mono text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
+              <div className="space-y-2 rounded-[8px] border border-border bg-surface-subtle/60 p-3.5 text-xs">
+                <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                   Cryptographic Provenance
                 </p>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-muted-foreground">Pinned SHA-256</span>
                   <div className="flex items-center gap-1.5">
-                    <code className="max-w-[260px] truncate rounded-[6px] bg-muted px-2 py-0.5 font-mono text-[0.7rem]">
+                    <code className="max-w-[260px] truncate rounded-[6px] border border-border bg-card px-2 py-0.5 font-mono text-[11px]">
                       {inspectedSkill.sha256}
                     </code>
                     <Button
@@ -2347,7 +2463,7 @@ export default function GtmSkillsPage() {
                 {inspectedSkill.ed25519_signature ? (
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-muted-foreground">Ed25519 Signature</span>
-                    <code className="max-w-[260px] truncate rounded-[6px] bg-muted px-2 py-0.5 font-mono text-[0.7rem]">
+                    <code className="max-w-[260px] truncate rounded-[6px] border border-border bg-card px-2 py-0.5 font-mono text-[11px]">
                       {inspectedSkill.ed25519_signature}
                     </code>
                   </div>
@@ -2355,53 +2471,49 @@ export default function GtmSkillsPage() {
               </div>
 
               {/* Target Routing Metadata */}
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-2xl border border-border bg-background/60 p-3 text-xs">
-                  <p className="font-mono text-[0.65rem] font-semibold uppercase text-muted-foreground">
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                <div className="rounded-[8px] border border-border bg-surface-subtle/50 p-3 text-xs">
+                  <p className="font-mono text-[10px] font-semibold uppercase text-muted-foreground">
                     Target Industries
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {inspectedSkill.industries.length > 0 ? (
                       inspectedSkill.industries.map((ind) => (
-                        <Badge key={ind} tone="neutral" className="rounded-[6px] font-mono">
+                        <span key={ind} className="studio-pill font-mono text-[10.5px]">
                           {ind}
-                        </Badge>
+                        </span>
                       ))
                     ) : (
                       <span className="text-muted-foreground">All industries</span>
                     )}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-border bg-background/60 p-3 text-xs">
-                  <p className="font-mono text-[0.65rem] font-semibold uppercase text-muted-foreground">
+                <div className="rounded-[8px] border border-border bg-surface-subtle/50 p-3 text-xs">
+                  <p className="font-mono text-[10px] font-semibold uppercase text-muted-foreground">
                     Target Personas
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {inspectedSkill.personas.length > 0 ? (
                       inspectedSkill.personas.map((per) => (
-                        <Badge key={per} tone="neutral" className="rounded-[6px] font-mono">
+                        <span key={per} className="studio-pill font-mono text-[10.5px]">
                           {per}
-                        </Badge>
+                        </span>
                       ))
                     ) : (
                       <span className="text-muted-foreground">All personas</span>
                     )}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-border bg-background/60 p-3 text-xs">
-                  <p className="font-mono text-[0.65rem] font-semibold uppercase text-muted-foreground">
+                <div className="rounded-[8px] border border-border bg-surface-subtle/50 p-3 text-xs">
+                  <p className="font-mono text-[10px] font-semibold uppercase text-muted-foreground">
                     Target Channels
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {inspectedSkill.channels.length > 0 ? (
                       inspectedSkill.channels.map((ch) => (
-                        <Badge
-                          key={ch}
-                          tone="neutral"
-                          className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
-                        >
+                        <span key={ch} className="studio-pill font-mono text-[10.5px]">
                           {ch}
-                        </Badge>
+                        </span>
                       ))
                     ) : (
                       <span className="text-muted-foreground">Multi-channel</span>
@@ -2413,8 +2525,8 @@ export default function GtmSkillsPage() {
               {/* Full SKILL.md Playbook Body */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    <BookOpen className="size-3.5 text-primary" aria-hidden="true" />
+                  <h3 className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                    <BookOpen className="size-3.5 text-muted-foreground" aria-hidden="true" />
                     SKILL.md Playbook Source
                   </h3>
                   {inspectedSkill.markdown_body ? (
@@ -2433,11 +2545,11 @@ export default function GtmSkillsPage() {
                 </div>
 
                 {inspectedSkill.markdown_body ? (
-                  <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl border border-border bg-background p-4 font-mono text-xs leading-relaxed text-foreground">
+                  <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-[8px] border border-border bg-surface-subtle/60 p-3.5 font-mono text-xs leading-relaxed text-foreground">
                     {inspectedSkill.markdown_body}
                   </pre>
                 ) : (
-                  <div className="space-y-3 rounded-2xl border border-dashed border-border bg-background/60 p-4 text-xs text-muted-foreground">
+                  <div className="space-y-3 rounded-[8px] border border-dashed border-border bg-surface-subtle/40 p-4 text-xs text-muted-foreground">
                     <p>
                       This signed Rain Marketplace drop has not been cached into your local
                       Reservoir yet. Sync Rain Marketplace to pull its verified SKILL.md payload.

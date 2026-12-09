@@ -1,4 +1,5 @@
 import {
+  CircleHelp,
   Columns2,
   LogOut,
   Menu,
@@ -7,6 +8,7 @@ import {
   PanelRight,
   Plus,
   Search,
+  Star,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
@@ -32,6 +34,40 @@ import { CommandPalette } from './CommandPalette';
 import { NotificationsBell } from './NotificationsBell';
 import { ThemeToggle } from './ThemeToggle';
 import { useWorkspace } from './WorkspaceContext';
+
+const PINNABLE_PREFIXES: readonly string[] = [
+  '/chat',
+  '/gtm/inbox',
+  '/calendar',
+  '/docs',
+  '/tasks',
+  '/gtm/outbound',
+  '/gtm/crm',
+  '/gtm/events',
+  '/landings',
+  '/gtm/agent',
+  '/sign',
+  '/library',
+  '/screenings',
+  '/documents',
+  '/gtm/connections',
+  '/gtm/skills',
+  '/knowledge',
+  '/gtm/ops',
+  '/customers',
+  '/deal-rooms',
+  '/anonymised',
+];
+
+function pinnableRouteForPath(pathname: string): string | null {
+  if (pathname === '/') return '/';
+  for (const prefix of PINNABLE_PREFIXES) {
+    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
+      return prefix;
+    }
+  }
+  return null;
+}
 
 function breadcrumbForPath(pathname: string): string {
   if (pathname === '/') return 'Home';
@@ -178,12 +214,14 @@ export function Topbar() {
   };
 
   const breadcrumb = breadcrumbForPath(pathname);
+  const pinnableRoute = pinnableRouteForPath(pathname);
+  const currentPagePinned = pinnableRoute ? workspace.isPinned(pinnableRoute) : false;
   const sidebarCollapsed = !workspace.sidebarOpen;
 
   return (
     <>
       <header className="sticky top-0 z-20 flex h-[46px] shrink-0 items-center justify-between gap-2 border-b border-border bg-card/95 px-4 backdrop-blur-sm sm:px-6">
-        {/* Left: Mobile Drawer, Sidebar Collapse/Expand Toggle, Current Page Title */}
+        {/* Left: Mobile Drawer, Sidebar Toggle, Breadcrumb, Pin Toggle, Chord HUD */}
         <div className="flex min-w-0 items-center gap-2">
           <SheetTrigger asChild>
             <Button variant="ghost" size="icon" className="size-7 lg:hidden" aria-label="Open navigation">
@@ -207,9 +245,50 @@ export function Topbar() {
           <span className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-heading">
             {breadcrumb}
           </span>
+          {pinnableRoute ? (
+            <button
+              type="button"
+              onClick={() => workspace.togglePinRoute(pinnableRoute)}
+              title={
+                currentPagePinned
+                  ? `Unpin ${breadcrumb} from favorites`
+                  : `Pin ${breadcrumb} to favorites`
+              }
+              aria-label={
+                currentPagePinned
+                  ? `Unpin ${breadcrumb} from favorites`
+                  : `Pin ${breadcrumb} to favorites`
+              }
+              aria-pressed={currentPagePinned}
+              className={cn(
+                'inline-flex size-6 shrink-0 items-center justify-center rounded-[5px] transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                currentPagePinned
+                  ? 'text-[var(--studio-amber)]'
+                  : 'text-muted-foreground/70 hover:text-heading',
+              )}
+            >
+              <Star
+                className={cn('size-3.5', currentPagePinned && 'fill-current')}
+                aria-hidden="true"
+              />
+            </button>
+          ) : null}
+          {workspace.pendingChord === 'g' ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="hidden items-center gap-1.5 rounded-[6px] border border-border-strong bg-surface-subtle px-2 py-0.5 text-[11px] text-[var(--text-2)] shadow-xs sm:inline-flex"
+            >
+              <kbd className="studio-kbd !h-4 !min-w-4 !px-1 !text-[10px]">G</kbd>
+              <span className="font-mono text-[10px] text-muted-foreground">...</span>
+              <span className="hidden truncate text-[11px] text-muted-foreground lg:inline">
+                Go to: H Home · T Tasks · E Events · C CRM · M Messages
+              </span>
+            </div>
+          ) : null}
         </div>
 
-        {/* Right: Search/Command, Notifications, Split, Inspector, Display, + New, Avatar */}
+        {/* Right: Search/Command, Notifications, Split, Inspector, Shortcuts, Display, + New, Avatar */}
         <div className="flex shrink-0 items-center gap-1.5">
           <SearchBox
             isGtm={Boolean(gtmRuntime)}
@@ -255,6 +334,23 @@ export function Topbar() {
             )}
           >
             <PanelRight className="size-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => workspace.setShortcutsOpen(!workspace.shortcutsOpen)}
+            title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+            aria-haspopup="dialog"
+            aria-expanded={workspace.shortcutsOpen}
+            className={cn(
+              'hidden size-[30px] items-center justify-center rounded-[6px] border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:inline-flex',
+              workspace.shortcutsOpen
+                ? 'border-border-strong bg-surface-subtle text-heading'
+                : 'border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-heading',
+            )}
+          >
+            <CircleHelp className="size-4" aria-hidden="true" />
           </button>
 
           <ThemeToggle />

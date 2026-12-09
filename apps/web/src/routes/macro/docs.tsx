@@ -8,12 +8,14 @@ import {
   Eye,
   FilePlus2,
   FileText,
+  Folder,
   Heading2,
   Link2,
   Loader2,
   MessageSquare,
   Pin,
   Play,
+  Plus,
   Quote,
   RotateCcw,
   Save,
@@ -59,6 +61,45 @@ interface DocCommentRecord {
   updated_at: string;
 }
 
+interface DocTemplateSpec {
+  id: string;
+  label: string;
+  title: string;
+  folder: string;
+  tags: string[];
+  content_md: string;
+}
+
+const DOC_TEMPLATES: readonly DocTemplateSpec[] = [
+  {
+    id: 'strategy_brief',
+    label: 'Strategy Brief',
+    title: 'Untitled Strategy Brief',
+    folder: 'Playbooks',
+    tags: ['brief', 'playbook'],
+    content_md:
+      '# Untitled Strategy Brief\n\n## Objective\nWrite your key buyer thesis here.\n\n- [ ] Link target deal via @mention\n- [ ] Run /prompt for live workspace synthesis\n\n/prompt Summarize our active EMEA deals and propose next closing priorities.\n',
+  },
+  {
+    id: 'discovery_notes',
+    label: 'Discovery Notes',
+    title: 'Enterprise Discovery Call Notes',
+    folder: 'Discovery',
+    tags: ['discovery', 'call-notes'],
+    content_md:
+      '# Enterprise Discovery Call Notes\n\n## Verified Buyer Context\n> Note: Capture concrete operational pain and timeline before proposing next steps.\n\n## Key Findings\n- Current workflow bottleneck:\n- Champion & economic buyer:\n- Target launch window:\n\n## Follow-Up Actions\n- [ ] Share Elephant proof video\n- [ ] Confirm technical review date\n\n/prompt Draft a crisp founder follow-up email summarizing these discovery notes.\n',
+  },
+  {
+    id: 'mutual_plan',
+    label: 'Mutual Action Plan',
+    title: 'Mutual Action Plan',
+    folder: 'Closing',
+    tags: ['closing', 'map'],
+    content_md:
+      '# Mutual Action Plan\n\n| Milestone | Owner | Target Date |\n| --- | --- | --- |\n| Security & Legal Review | Buyer + Tony | Week 1 |\n| Pilot Workspace Launch | Vincent | Week 2 |\n| Executive Sign-Off | Champion | Week 3 |\n\n## Open Risks\n- [ ] Confirm mutual NDA via Elephant Sign\n\n/prompt Identify any open blockers across active enterprise deals and suggest mitigation steps.\n',
+  },
+];
+
 function formatCommentTime(iso: string): string {
   const ts = Date.parse(iso);
   if (!Number.isFinite(ts)) return iso;
@@ -91,13 +132,15 @@ const SLASH_COMMANDS: readonly SlashCommandSpec[] = [
     id: 'checklist',
     label: '/checklist',
     hint: 'Actionable checklist items',
-    snippet: '- [ ] Confirm buyer champion\n- [ ] Attach Elephant proof video\n- [ ] Stage E-Signature agreement\n',
+    snippet:
+      '- [ ] Confirm buyer champion\n- [ ] Attach Elephant proof video\n- [ ] Stage E-Signature agreement\n',
   },
   {
     id: 'table',
     label: '/table',
     hint: 'Structured 3-column table',
-    snippet: '| Milestone | Owner | Target |\n| --- | --- | --- |\n| Discovery Brief | Tony | This week |\n',
+    snippet:
+      '| Milestone | Owner | Target |\n| --- | --- | --- |\n| Discovery Brief | Tony | This week |\n',
   },
   {
     id: 'callout',
@@ -127,7 +170,7 @@ function renderInlineMarkdown(text: string): ReactNode[] {
       return (
         <code
           key={idx}
-          className="rounded bg-bruine px-1.5 py-0.5 font-mono text-[12px] text-averse dark:bg-muted dark:text-pousse"
+          className="rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.5 font-mono text-[12px] text-heading"
         >
           {part.slice(1, -1)}
         </code>
@@ -160,27 +203,26 @@ function SafeMarkdownPreview({
       continue;
     }
 
-    // Runnable /prompt block
+    // Runnable /prompt AI execution callout block
     if (trimmed.toLowerCase().startsWith('/prompt ')) {
       const instruction = trimmed.slice(8).trim();
       blocks.push(
         <div
           key={`prompt-${i}`}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-pousse/70 bg-pousse-soft/60 px-3.5 py-2.5 dark:bg-pousse/15"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-border bg-surface-subtle px-3.5 py-2.5"
         >
           <div className="min-w-0 flex-1">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-averse dark:text-pousse">
-              /prompt runnable AI block
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-primary">
+              <Sparkles className="size-3" aria-hidden="true" />
+              <span>/prompt runnable AI block</span>
             </span>
-            <p className="mt-0.5 text-xs font-medium text-averse dark:text-foreground">
-              {instruction}
-            </p>
+            <p className="mt-0.5 text-xs font-medium text-heading">{instruction}</p>
           </div>
           <button
             type="button"
             disabled={runningPrompt}
             onClick={() => onRunPromptLine(instruction)}
-            className="inline-flex h-7 items-center gap-1 rounded-full bg-averse px-3 text-[11px] font-semibold text-white hover:bg-averse-mid disabled:opacity-50 dark:bg-pousse dark:text-averse"
+            className="inline-flex h-7 items-center gap-1 rounded-[6px] bg-primary px-2.5 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-45"
           >
             {runningPrompt ? (
               <Loader2 className="size-3 animate-spin" aria-hidden="true" />
@@ -215,22 +257,20 @@ function SafeMarkdownPreview({
         .map(parseCells);
 
       blocks.push(
-        <div key={`tbl-${i}`} className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead className="bg-bruine/70 font-mono text-[10px] uppercase tracking-wider text-averse dark:bg-muted dark:text-foreground">
+        <div key={`tbl-${i}`} className="overflow-x-auto rounded-[8px] border border-border bg-card">
+          <table className="studio-tbl">
+            <thead className="bg-surface-subtle">
               <tr>
                 {header.map((h, idx) => (
-                  <th key={idx} className="border-b border-border px-3 py-2 font-semibold">
-                    {h}
-                  </th>
+                  <th key={idx}>{h}</th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody>
               {bodyRows.map((cells, rIdx) => (
                 <tr key={rIdx}>
                   {cells.map((cell, cIdx) => (
-                    <td key={cIdx} className="px-3 py-2 text-foreground">
+                    <td key={cIdx} className="text-foreground">
                       {renderInlineMarkdown(cell)}
                     </td>
                   ))}
@@ -246,7 +286,7 @@ function SafeMarkdownPreview({
     // Headings
     if (trimmed.startsWith('### ')) {
       blocks.push(
-        <h3 key={`h3-${i}`} className="pt-2 font-display text-base font-semibold text-heading">
+        <h3 key={`h3-${i}`} className="pt-2 font-display text-[15px] font-semibold text-heading">
           {renderInlineMarkdown(trimmed.slice(4))}
         </h3>,
       );
@@ -255,7 +295,10 @@ function SafeMarkdownPreview({
     }
     if (trimmed.startsWith('## ')) {
       blocks.push(
-        <h2 key={`h2-${i}`} className="pt-3 font-display text-lg font-bold text-heading">
+        <h2
+          key={`h2-${i}`}
+          className="border-b border-divider pb-1 pt-3 font-display text-[17px] font-semibold text-heading"
+        >
           {renderInlineMarkdown(trimmed.slice(3))}
         </h2>,
       );
@@ -264,7 +307,10 @@ function SafeMarkdownPreview({
     }
     if (trimmed.startsWith('# ')) {
       blocks.push(
-        <h1 key={`h1-${i}`} className="font-display text-2xl font-bold text-heading">
+        <h1
+          key={`h1-${i}`}
+          className="font-display text-[22px] font-semibold tracking-[-0.02em] text-heading"
+        >
           {renderInlineMarkdown(trimmed.slice(2))}
         </h1>,
       );
@@ -277,7 +323,7 @@ function SafeMarkdownPreview({
       blocks.push(
         <blockquote
           key={`bq-${i}`}
-          className="rounded-xl border-l-4 border-pousse bg-bruine/55 px-3.5 py-2.5 text-xs leading-relaxed text-foreground dark:bg-muted/50"
+          className="rounded-[8px] border border-border border-l-2 border-l-primary bg-surface-subtle/75 px-3.5 py-2.5 text-xs leading-relaxed text-foreground"
         >
           {renderInlineMarkdown(trimmed.slice(2))}
         </blockquote>,
@@ -294,7 +340,7 @@ function SafeMarkdownPreview({
         i += 1;
       }
       blocks.push(
-        <ul key={`ul-${i}`} className="grid gap-1.5 pl-1 text-sm text-foreground">
+        <ul key={`ul-${i}`} className="grid gap-1.5 pl-1 text-[13.5px] text-foreground">
           {listItems.map((item, idx) => {
             const checked = /^\[x\]\s+/i.test(item);
             const unchecked = /^\[\s\]\s+/.test(item);
@@ -303,16 +349,16 @@ function SafeMarkdownPreview({
                 <li key={idx} className="flex items-start gap-2">
                   <span
                     className={cn(
-                      'mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold',
+                      'mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border text-[10px] font-semibold',
                       checked
-                        ? 'border-pousse bg-pousse text-averse'
-                        : 'border-border bg-card text-transparent',
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border-strong bg-card text-transparent',
                     )}
                     aria-hidden="true"
                   >
                     ✓
                   </span>
-                  <span className={cn(checked && 'line-through opacity-70')}>
+                  <span className={cn(checked && 'line-through opacity-60')}>
                     {renderInlineMarkdown(item.replace(/^\[[x\s]\]\s+/i, ''))}
                   </span>
                 </li>
@@ -320,7 +366,10 @@ function SafeMarkdownPreview({
             }
             return (
               <li key={idx} className="flex items-start gap-2">
-                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-pousse" aria-hidden="true" />
+                <span
+                  className="mt-2 size-1.5 shrink-0 rounded-full bg-primary/75"
+                  aria-hidden="true"
+                />
                 <span>{renderInlineMarkdown(item)}</span>
               </li>
             );
@@ -338,7 +387,7 @@ function SafeMarkdownPreview({
         i += 1;
       }
       blocks.push(
-        <ol key={`ol-${i}`} className="grid list-decimal gap-1.5 pl-5 text-sm text-foreground">
+        <ol key={`ol-${i}`} className="grid list-decimal gap-1.5 pl-5 text-[13.5px] text-foreground">
           {listItems.map((item, idx) => (
             <li key={idx}>{renderInlineMarkdown(item)}</li>
           ))}
@@ -349,7 +398,7 @@ function SafeMarkdownPreview({
 
     // Paragraph
     blocks.push(
-      <p key={`p-${i}`} className="text-sm leading-relaxed text-foreground">
+      <p key={`p-${i}`} className="text-[13.5px] leading-relaxed text-foreground">
         {renderInlineMarkdown(trimmed)}
       </p>,
     );
@@ -471,6 +520,11 @@ export default function MacroDocsPage() {
     return allComments;
   }, [allComments, commentFilter]);
 
+  const wordCount = useMemo(() => {
+    const trimmed = content.trim();
+    return trimmed ? trimmed.split(/\s+/).length : 0;
+  }, [content]);
+
   function handleCaptureSelectionQuote() {
     const el = editorRef.current;
     if (!el) return;
@@ -559,6 +613,21 @@ export default function MacroDocsPage() {
     }
   }, [params]);
 
+  // Cmd/Ctrl + S quick save inside docs editor
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        if (!activeDoc) return;
+        event.preventDefault();
+        if (dirty && !updateDoc.isPending) {
+          void handleSave();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeDoc, dirty, title, folder, content, mentions, updateDoc.isPending]);
+
   const filteredDocs = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return docs;
@@ -577,17 +646,16 @@ export default function MacroDocsPage() {
     setParams(next, { replace: true });
   };
 
-  async function handleCreateNewDoc() {
+  async function handleCreateNewDoc(template: DocTemplateSpec = DOC_TEMPLATES[0]!) {
     try {
       const created = await createDoc.mutateAsync({
-        title: 'Untitled Strategy Brief',
-        folder: 'Playbooks',
-        tags: ['brief', 'playbook'],
-        content_md:
-          '# Untitled Strategy Brief\n\n## Objective\nWrite your key buyer thesis here.\n\n- [ ] Link target deal via @mention\n- [ ] Run /prompt for live workspace synthesis\n\n/prompt Summarize our active EMEA deals and propose next closing priorities.\n',
+        title: template.title,
+        folder: template.folder,
+        tags: [...template.tags],
+        content_md: template.content_md,
       });
       selectDoc(created.id);
-      toast.success({ title: 'Created new doc' });
+      toast.success({ title: `Created ${template.label}` });
     } catch (err) {
       toast.error({
         title: 'Could not create doc',
@@ -696,12 +764,13 @@ export default function MacroDocsPage() {
 
   return (
     <div className="flex h-[calc(100dvh-7.5rem)] min-h-[560px] flex-col gap-3 overflow-hidden @container">
+      {/* Studio Page Header */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+          <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
             Elephant Workspace
           </p>
-          <h1 className="font-display text-xl font-bold tracking-tight text-heading @2xl:text-2xl">
+          <h1 className="font-display text-[22px] font-semibold leading-tight tracking-[-0.02em] text-heading">
             Docs &amp; Playbooks
           </h1>
         </div>
@@ -709,16 +778,16 @@ export default function MacroDocsPage() {
           <button
             type="button"
             onClick={() => openSplit('/tasks')}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-accent"
+            className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground shadow-xs transition-colors hover:bg-surface-subtle"
           >
-            <Columns2 className="size-3.5 text-ardoise dark:text-pousse" aria-hidden="true" />
+            <Columns2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
             <span>Split Tasks</span>
           </button>
           <button
             type="button"
             disabled={createDoc.isPending}
             onClick={() => void handleCreateNewDoc()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-averse px-3.5 text-xs font-semibold text-white hover:bg-averse-mid disabled:opacity-50 dark:bg-pousse dark:text-averse"
+            className="inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover disabled:opacity-45"
           >
             <FilePlus2 className="size-3.5" aria-hidden="true" />
             <span>New Doc</span>
@@ -726,32 +795,45 @@ export default function MacroDocsPage() {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card @2xl:flex-row">
-        {/* Left Document Index (independently scrollable) */}
-        <aside className="flex max-h-44 shrink-0 flex-col overflow-hidden border-b border-border bg-bruine/35 p-3 @2xl:max-h-none @2xl:w-56 @3xl:w-64 @2xl:border-b-0 @2xl:border-r dark:bg-averse-deep/50">
-          <div className="relative mb-2.5 shrink-0">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ardoise"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Filter docs..."
-              aria-label="Filter docs"
-              className="h-8 w-full rounded-lg border border-border bg-card pl-8 pr-2.5 text-xs text-foreground placeholder:text-ardoise focus:border-averse focus:outline-none"
-            />
+      {/* Serene Notion / Gr8r Studio Split Frame */}
+      <div className="studio-panel flex min-h-0 flex-1 flex-col overflow-hidden @2xl:flex-row">
+        {/* Warm-Stone Document Outline Sidebar */}
+        <aside className="flex max-h-48 shrink-0 flex-col overflow-hidden border-b border-border bg-surface-side @2xl:max-h-none @2xl:w-56 @3xl:w-64 @2xl:border-b-0 @2xl:border-r">
+          <div className="flex shrink-0 items-center gap-1.5 border-b border-border p-2.5">
+            <div className="relative flex-1">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search docs..."
+                aria-label="Filter docs"
+                className="h-7 w-full rounded-[6px] border border-border bg-card pl-7 pr-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={createDoc.isPending}
+              onClick={() => void handleCreateNewDoc()}
+              title="Create new doc"
+              aria-label="Create new doc"
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:text-heading disabled:opacity-45"
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+            </button>
           </div>
 
           {docsQuery.isLoading ? (
-            <div className="grid gap-1.5">
-              <Skeleton className="h-12 w-full rounded-xl" />
-              <Skeleton className="h-12 w-full rounded-xl" />
-              <Skeleton className="h-12 w-full rounded-xl" />
+            <div className="grid gap-1.5 p-2.5">
+              <Skeleton className="h-11 w-full rounded-[6px]" />
+              <Skeleton className="h-11 w-full rounded-[6px]" />
+              <Skeleton className="h-11 w-full rounded-[6px]" />
             </div>
           ) : (
-            <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5">
+            <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2">
               {filteredDocs.map((doc) => {
                 const active = doc.id === activeDoc?.id;
                 return (
@@ -760,35 +842,33 @@ export default function MacroDocsPage() {
                       type="button"
                       onClick={() => selectDoc(doc.id)}
                       className={cn(
-                        'grid w-full min-w-0 gap-0.5 overflow-hidden rounded-xl px-2.5 py-2 text-left transition-colors',
+                        'grid w-full min-w-0 gap-0.5 overflow-hidden rounded-[6px] px-2.5 py-2 text-left transition-colors',
                         active
-                          ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                          : 'text-foreground hover:bg-card dark:hover:bg-muted',
+                          ? 'bg-card text-heading shadow-xs ring-1 ring-border'
+                          : 'text-muted-foreground hover:bg-card/60 hover:text-heading',
                       )}
                     >
                       <div className="flex min-w-0 items-center gap-1.5">
                         <FileText
                           className={cn(
                             'size-3.5 shrink-0',
-                            active ? 'text-pousse dark:text-averse' : 'text-ardoise',
+                            active ? 'text-primary' : 'text-muted-foreground/80',
                           )}
                           aria-hidden="true"
                         />
-                        <span className="min-w-0 flex-1 truncate text-xs font-semibold">
+                        <span
+                          className={cn(
+                            'min-w-0 flex-1 truncate text-[12.5px]',
+                            active ? 'font-semibold text-heading' : 'font-medium',
+                          )}
+                        >
                           {doc.title}
                         </span>
                         {doc.pinned ? (
-                          <Pin className="size-3 shrink-0 opacity-75" aria-hidden="true" />
+                          <Pin className="size-3 shrink-0 text-primary/75" aria-hidden="true" />
                         ) : null}
                       </div>
-                      <div
-                        className={cn(
-                          'flex min-w-0 items-center justify-between gap-2 font-mono text-[10px]',
-                          active
-                            ? 'text-white/70 dark:text-averse/75'
-                            : 'text-ardoise dark:text-muted-foreground',
-                        )}
-                      >
+                      <div className="flex min-w-0 items-center justify-between gap-2 pl-5 font-mono text-[10px] text-muted-foreground">
                         <span className="min-w-0 truncate">{doc.folder}</span>
                         <span className="shrink-0">{doc.updated_by.split(' ')[0]}</span>
                       </div>
@@ -798,18 +878,42 @@ export default function MacroDocsPage() {
               })}
             </ul>
           )}
+
+          {/* Quick Templates Footer */}
+          <div className="hidden shrink-0 border-t border-border p-2.5 @2xl:block">
+            <p className="px-1 pb-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
+              Templates
+            </p>
+            <div className="grid gap-1">
+              {DOC_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  disabled={createDoc.isPending}
+                  onClick={() => void handleCreateNewDoc(tpl)}
+                  className="flex items-center justify-between gap-2 rounded-[6px] border border-transparent px-2 py-1 text-left text-[11.5px] font-medium text-muted-foreground transition-colors hover:border-border hover:bg-card hover:text-heading disabled:opacity-45"
+                >
+                  <span className="truncate">{tpl.label}</span>
+                  <Plus className="size-3 shrink-0 opacity-65" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          </div>
         </aside>
 
-        {/* Right Editor & Preview Stage */}
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Crisp White Writing Canvas + Preview + Comments Rail */}
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-card">
           {!activeDoc ? (
             <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
-              <FileText className="size-8 text-ardoise/60" aria-hidden="true" />
+              <FileText className="size-7 text-muted-foreground/50" aria-hidden="true" />
               <p className="mt-3 text-sm font-semibold text-heading">Select or create a doc</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Pick a playbook from the outline or start fresh from a template.
+              </p>
             </div>
           ) : (
             <>
-              {/* Doc Header Bar */}
+              {/* Clean Hairline Doc Header Bar */}
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <input
@@ -820,88 +924,157 @@ export default function MacroDocsPage() {
                       setDirty(true);
                     }}
                     aria-label="Document title"
-                    className="min-w-0 flex-1 bg-transparent font-display text-lg font-bold text-heading focus:outline-none"
+                    className="min-w-0 flex-1 rounded-[5px] bg-transparent px-1 py-0.5 font-display text-[17px] font-semibold tracking-[-0.02em] text-heading transition-colors hover:bg-surface-subtle/60 focus:bg-surface-subtle/80 focus:outline-none"
                   />
-                  <span className="hidden rounded-full bg-bruine px-2.5 py-0.5 font-mono text-[10px] font-medium text-averse sm:inline dark:bg-muted dark:text-foreground">
-                    {folder}
-                  </span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <div className="inline-flex rounded-lg border border-border bg-bruine/55 p-0.5 dark:bg-muted">
+                  <div className="studio-seg" role="tablist" aria-label="Editor view mode">
                     {(['edit', 'split', 'preview'] as const).map((m) => (
                       <button
                         key={m}
                         type="button"
+                        role="tab"
+                        aria-selected={mode === m}
+                        data-active={mode === m ? 'true' : 'false'}
                         onClick={() => setMode(m)}
-                        className={cn(
-                          'rounded-md px-2 py-1 font-mono text-[10px] font-semibold uppercase transition-colors',
-                          mode === m
-                            ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                            : 'text-ardoise hover:text-heading dark:text-muted-foreground',
-                        )}
+                        className="studio-seg-btn capitalize"
                       >
                         {m}
                       </button>
                     ))}
                   </div>
+
                   <button
                     type="button"
                     onClick={() => setCommentsOpen((prev) => !prev)}
                     aria-pressed={commentsOpen}
                     className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors',
+                      'inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs font-medium transition-colors',
                       commentsOpen
-                        ? 'border-averse bg-averse text-white dark:border-pousse dark:bg-pousse dark:text-averse'
-                        : 'border-border bg-card text-foreground hover:bg-accent',
+                        ? 'border-border-strong bg-surface-subtle text-heading'
+                        : 'border-border bg-card text-muted-foreground hover:border-border-strong hover:text-heading',
                     )}
                   >
                     <MessageSquare className="size-3.5" aria-hidden="true" />
                     <span>Comments</span>
-                    <span
-                      className={cn(
-                        'rounded-full px-1.5 py-0.5 font-mono text-[10px]',
-                        commentsOpen
-                          ? 'bg-pousse text-averse dark:bg-averse dark:text-pousse'
-                          : 'bg-bruine text-averse dark:bg-muted dark:text-foreground',
-                      )}
-                    >
+                    <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
                       {openCommentsCount}
                     </span>
                   </button>
+
+                  {/* Subtle Save Indicator + Action */}
                   <button
                     type="button"
                     disabled={updateDoc.isPending}
                     onClick={() => void handleSave()}
                     className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors',
+                      'inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium transition-colors disabled:opacity-50',
                       dirty
-                        ? 'bg-pousse text-averse hover:bg-pousse/90'
-                        : 'border border-border bg-card text-foreground hover:bg-accent',
+                        ? 'bg-primary text-primary-foreground hover:bg-primary-hover'
+                        : 'border border-border bg-card text-muted-foreground hover:border-border-strong hover:text-heading',
                     )}
                   >
-                    <Save className="size-3.5" aria-hidden="true" />
-                    <span>{dirty ? 'Save changes' : 'Saved'}</span>
+                    {updateDoc.isPending ? (
+                      <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                    ) : dirty ? (
+                      <Save className="size-3" aria-hidden="true" />
+                    ) : (
+                      <span
+                        className="studio-pill-dot bg-[var(--studio-green)]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>
+                      {updateDoc.isPending ? 'Saving...' : dirty ? 'Save changes' : 'Saved'}
+                    </span>
                   </button>
+
                   <button
                     type="button"
                     disabled={deleteDoc.isPending}
                     onClick={() => void handleDelete()}
                     aria-label="Delete document"
                     title="Delete document"
-                    className="inline-flex size-8 items-center justify-center rounded-full border border-border text-ardoise hover:border-danger hover:text-danger"
+                    className="inline-flex size-7 items-center justify-center rounded-[6px] border border-border text-muted-foreground transition-colors hover:border-danger/40 hover:bg-danger-soft hover:text-danger"
                   >
                     <Trash2 className="size-3.5" aria-hidden="true" />
                   </button>
                 </div>
               </div>
 
-              {/* Formatting & Slash / Mention Toolbar */}
-              <div className="relative flex shrink-0 flex-wrap items-center gap-1 border-b border-border bg-bruine/35 px-4 py-1.5 dark:bg-muted/35">
+              {/* Quiet Metadata & Linked Entities Strip */}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-divider bg-surface-sunken/55 px-4 py-1.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <label className="studio-pill gap-1.5 pr-1.5">
+                    <Folder className="size-3 text-muted-foreground" aria-hidden="true" />
+                    <input
+                      type="text"
+                      value={folder}
+                      onChange={(e) => {
+                        setFolder(e.target.value);
+                        setDirty(true);
+                      }}
+                      aria-label="Document folder"
+                      className="w-24 bg-transparent text-[11px] font-medium text-heading focus:outline-none"
+                    />
+                  </label>
+                  <span className="font-mono text-[10.5px] text-muted-foreground">
+                    Updated by {activeDoc.updated_by}
+                  </span>
+                  <span className="text-border" aria-hidden="true">
+                    /
+                  </span>
+                  <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
+                    {wordCount} {wordCount === 1 ? 'word' : 'words'}
+                  </span>
+                </div>
+
+                {mentions.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                      Linked
+                    </span>
+                    {mentions.map((m) => (
+                      <span
+                        key={`${m.kind}-${m.id}`}
+                        className="studio-pill border-primary/25 bg-success-soft/65 text-success-text"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            inspectEntity({
+                              kind: m.kind,
+                              id: m.id,
+                              label: m.label,
+                              href: m.href,
+                            })
+                          }
+                          className="font-medium hover:underline"
+                        >
+                          @{m.label}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openSplit(normalizeSplitRoute(m.href))}
+                          aria-label={`Open ${m.label} in split view`}
+                          title="Open in split view"
+                          className="text-current opacity-75 hover:opacity-100"
+                        >
+                          <Columns2 className="size-2.5" aria-hidden="true" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+
+              {/* Clean Hairline Formatting & Slash / Mention Toolbar */}
+              <div className="relative flex shrink-0 flex-wrap items-center gap-1 border-b border-border bg-card px-4 py-1.5">
                 <button
                   type="button"
                   onClick={() => insertSnippet('## ')}
-                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-foreground hover:bg-card"
+                  className="inline-flex h-7 items-center gap-1 rounded-[5px] px-2 text-xs text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
                 >
                   <Heading2 className="size-3.5" aria-hidden="true" />
                   <span>Heading</span>
@@ -909,7 +1082,7 @@ export default function MacroDocsPage() {
                 <button
                   type="button"
                   onClick={() => insertSnippet('**bold text**')}
-                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-foreground hover:bg-card"
+                  className="inline-flex h-7 items-center gap-1 rounded-[5px] px-2 text-xs text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
                 >
                   <Bold className="size-3.5" aria-hidden="true" />
                   <span>Bold</span>
@@ -917,7 +1090,7 @@ export default function MacroDocsPage() {
                 <button
                   type="button"
                   onClick={() => insertSnippet('- [ ] ')}
-                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-foreground hover:bg-card"
+                  className="inline-flex h-7 items-center gap-1 rounded-[5px] px-2 text-xs text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
                 >
                   <CheckSquare className="size-3.5" aria-hidden="true" />
                   <span>Checklist</span>
@@ -925,7 +1098,7 @@ export default function MacroDocsPage() {
                 <button
                   type="button"
                   onClick={() => insertSnippet(SLASH_COMMANDS[2]!.snippet)}
-                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-foreground hover:bg-card"
+                  className="inline-flex h-7 items-center gap-1 rounded-[5px] px-2 text-xs text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
                 >
                   <Table className="size-3.5" aria-hidden="true" />
                   <span>Table</span>
@@ -933,15 +1106,16 @@ export default function MacroDocsPage() {
                 <button
                   type="button"
                   onClick={() => insertSnippet('> ')}
-                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-foreground hover:bg-card"
+                  className="inline-flex h-7 items-center gap-1 rounded-[5px] px-2 text-xs text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
                 >
                   <Quote className="size-3.5" aria-hidden="true" />
                   <span>Callout</span>
                 </button>
+                <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
                 <button
                   type="button"
                   onClick={() => insertSnippet('/prompt ')}
-                  className="inline-flex h-7 items-center gap-1 rounded-md bg-pousse-soft px-2 text-xs font-semibold text-averse hover:bg-pousse"
+                  className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-primary/30 bg-success-soft/75 px-2 text-xs font-medium text-success-text transition-colors hover:bg-success-soft"
                 >
                   <Sparkles className="size-3.5" aria-hidden="true" />
                   <span>/prompt AI</span>
@@ -949,24 +1123,24 @@ export default function MacroDocsPage() {
                 <button
                   type="button"
                   onClick={() => setMentionPickerOpen((prev) => !prev)}
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-medium text-foreground hover:border-averse/40"
+                  className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-card px-2 text-xs font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle"
                 >
-                  <AtSign className="size-3.5" aria-hidden="true" />
+                  <AtSign className="size-3.5 text-muted-foreground" aria-hidden="true" />
                   <span>@Mention</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleCaptureSelectionQuote}
                   title="Anchor selected editor text into a new comment"
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-medium text-foreground hover:border-averse/40"
+                  className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border bg-card px-2 text-xs font-medium text-foreground transition-colors hover:border-border-strong hover:bg-surface-subtle"
                 >
-                  <MessageSquare className="size-3.5" aria-hidden="true" />
+                  <MessageSquare className="size-3.5 text-muted-foreground" aria-hidden="true" />
                   <span>Quote Comment</span>
                 </button>
 
                 {/* @Mention Popover */}
                 {mentionPickerOpen ? (
-                  <div className="absolute left-4 top-full z-20 mt-1 w-72 rounded-2xl border border-border bg-card p-2 shadow-pop">
+                  <div className="absolute left-4 top-full z-20 mt-1 w-72 rounded-[8px] border border-border bg-card p-2 shadow-pop">
                     <div className="flex items-center gap-1.5 pb-2">
                       <input
                         type="text"
@@ -974,13 +1148,13 @@ export default function MacroDocsPage() {
                         value={mentionFilter}
                         onChange={(e) => setMentionFilter(e.target.value)}
                         placeholder="Search deals, companies, docs..."
-                        className="h-7 flex-1 rounded-lg border border-border bg-background px-2 text-xs focus:border-averse focus:outline-none"
+                        className="h-7 flex-1 rounded-[6px] border border-border bg-background px-2 text-xs text-foreground focus:border-primary focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={() => setMentionPickerOpen(false)}
                         aria-label="Close mention picker"
-                        className="inline-flex size-7 items-center justify-center rounded-lg text-ardoise hover:bg-accent"
+                        className="inline-flex size-7 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-surface-subtle hover:text-heading"
                       >
                         <X className="size-3.5" aria-hidden="true" />
                       </button>
@@ -991,12 +1165,12 @@ export default function MacroDocsPage() {
                           key={`${item.kind}-${item.id}`}
                           type="button"
                           onClick={() => addMentionChip(item)}
-                          className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-bruine/70 dark:hover:bg-muted"
+                          className="flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-1.5 text-left text-xs transition-colors hover:bg-surface-subtle"
                         >
                           <span className="truncate font-medium text-heading">
                             {item.kind === 'agent' ? 'Elephant AI' : item.label}
                           </span>
-                          <span className="rounded bg-bruine px-1.5 py-0.5 font-mono text-[9px] uppercase text-averse dark:bg-muted dark:text-foreground">
+                          <span className="rounded-[4px] border border-border bg-surface-subtle px-1.5 py-0.5 font-mono text-[9px] uppercase text-muted-foreground">
                             {item.kind}
                           </span>
                         </button>
@@ -1006,76 +1180,40 @@ export default function MacroDocsPage() {
                 ) : null}
               </div>
 
-              {/* Linked @Mentions Strip */}
-              {mentions.length > 0 ? (
-                <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-4 py-2">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-ardoise dark:text-muted-foreground">
-                    Linked:
-                  </span>
-                  {mentions.map((m) => (
-                    <span
-                      key={`${m.kind}-${m.id}`}
-                      className="inline-flex items-center gap-1 rounded-full bg-pousse-soft px-2.5 py-0.5 text-[11px] font-semibold text-averse"
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          inspectEntity({
-                            kind: m.kind,
-                            id: m.id,
-                            label: m.label,
-                            href: m.href,
-                          })
-                        }
-                        className="hover:underline"
-                      >
-                        @{m.label}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openSplit(normalizeSplitRoute(m.href))}
-                        aria-label={`Open ${m.label} in split view`}
-                        title="Open in split view"
-                      >
-                        <Columns2 className="size-3" aria-hidden="true" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-
-              {/* Interactive /prompt AI Runner Bar */}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void handleRunPrompt(customPrompt);
-                }}
-                className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-averse px-4 py-2.5 text-white"
-              >
-                <Sparkles className="size-4 shrink-0 text-pousse" aria-hidden="true" />
-                <input
-                  type="text"
-                  value={customPrompt}
-                  onChange={(e) => setCustomPrompt(e.target.value)}
-                  placeholder="Ask Elephant AI to generate a /prompt block (e.g. Draft Q2 Qonto discovery agenda)..."
-                  aria-label="Run AI prompt block"
-                  className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-white/55 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={!customPrompt.trim() || runPrompt.isPending}
-                  className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-pousse px-3 text-xs font-semibold text-averse transition-colors hover:bg-pousse/90 disabled:cursor-not-allowed disabled:bg-white/12 disabled:text-white/55 disabled:opacity-100"
+              {/* Clean Hairline /prompt AI Execution Bar */}
+              <div className="shrink-0 border-b border-border bg-surface-subtle/60 px-4 py-2">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleRunPrompt(customPrompt);
+                  }}
+                  className="flex flex-wrap items-center gap-2 rounded-[8px] border border-border bg-card px-3 py-1.5 focus-within:border-primary"
                 >
-                  {runPrompt.isPending ? (
-                    <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Play className="size-3" aria-hidden="true" />
-                  )}
-                  <span>Generate Block</span>
-                </button>
-              </form>
+                  <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                  <input
+                    type="text"
+                    value={customPrompt}
+                    onChange={(e) => setCustomPrompt(e.target.value)}
+                    placeholder="Ask Elephant AI to generate a /prompt block (e.g. Draft Q2 Qonto discovery agenda)..."
+                    aria-label="Run AI prompt block"
+                    className="min-w-0 flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!customPrompt.trim() || runPrompt.isPending}
+                    className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-[6px] bg-primary px-2.5 text-[11.5px] font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {runPrompt.isPending ? (
+                      <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Play className="size-3" aria-hidden="true" />
+                    )}
+                    <span>Generate Block</span>
+                  </button>
+                </form>
+              </div>
 
-              {/* Editor + Live Preview Surface + Collapsible Comments & Discussions Side Rail */}
+              {/* Editor + Live Preview Canvas + Collapsible Comments Rail */}
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden @3xl:flex-row">
                 <div
                   className={cn(
@@ -1085,7 +1223,7 @@ export default function MacroDocsPage() {
                   )}
                 >
                   {mode !== 'preview' ? (
-                    <div className="relative flex min-h-0 flex-col overflow-hidden">
+                    <div className="relative flex min-h-0 flex-col overflow-hidden bg-card">
                       <textarea
                         ref={editorRef}
                         value={content}
@@ -1099,11 +1237,11 @@ export default function MacroDocsPage() {
                         }}
                         aria-label="Markdown document editor"
                         placeholder="Write Markdown... Type / at the start of a line for /heading, /checklist, /table, /callout, or /prompt."
-                        className="min-h-0 flex-1 resize-none overflow-y-auto bg-transparent p-4 font-mono text-xs leading-relaxed text-foreground focus:outline-none"
+                        className="min-h-0 flex-1 resize-none overflow-y-auto bg-transparent p-5 font-mono text-[12.5px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
                       />
                       {slashOpen ? (
-                        <div className="absolute bottom-4 left-4 z-20 w-64 rounded-2xl border border-border bg-card p-1.5 shadow-pop">
-                          <p className="px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-ardoise dark:text-muted-foreground">
+                        <div className="absolute bottom-4 left-4 z-20 w-64 rounded-[8px] border border-border bg-card p-1.5 shadow-pop">
+                          <p className="px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
                             Slash Commands
                           </p>
                           {SLASH_COMMANDS.map((cmd) => (
@@ -1111,12 +1249,12 @@ export default function MacroDocsPage() {
                               key={cmd.id}
                               type="button"
                               onClick={() => insertSnippet(cmd.snippet)}
-                              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-bruine dark:hover:bg-muted"
+                              className="flex w-full items-center justify-between rounded-[6px] px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-subtle"
                             >
-                              <span className="font-mono font-semibold text-heading">{cmd.label}</span>
-                              <span className="text-[11px] text-ardoise dark:text-muted-foreground">
-                                {cmd.hint}
+                              <span className="font-mono font-semibold text-heading">
+                                {cmd.label}
                               </span>
+                              <span className="text-[11px] text-muted-foreground">{cmd.hint}</span>
                             </button>
                           ))}
                         </div>
@@ -1125,8 +1263,8 @@ export default function MacroDocsPage() {
                   ) : null}
 
                   {mode !== 'edit' ? (
-                    <div className="min-h-0 overflow-y-auto bg-bruine/20 p-5 dark:bg-averse-deep/25">
-                      <div className="mb-3 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-ardoise dark:text-muted-foreground">
+                    <div className="min-h-0 overflow-y-auto bg-surface-sunken/35 p-5">
+                      <div className="mb-3 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
                         <Eye className="size-3" aria-hidden="true" />
                         <span>Live Preview</span>
                       </div>
@@ -1139,16 +1277,19 @@ export default function MacroDocsPage() {
                   ) : null}
                 </div>
 
-                {/* Collapsible Comments & Discussions Side Rail */}
+                {/* Collapsible Hairline Comments & Discussions Side Rail */}
                 {commentsOpen ? (
                   <aside
                     aria-label="Comments and discussions"
-                    className="flex max-h-64 shrink-0 flex-col overflow-hidden border-t border-border bg-bruine/30 @3xl:max-h-none @3xl:w-72 @3xl:border-l @3xl:border-t-0 dark:bg-averse-deep/45"
+                    className="flex max-h-64 shrink-0 flex-col overflow-hidden border-t border-border bg-surface-side/70 @3xl:max-h-none @3xl:w-72 @3xl:border-l @3xl:border-t-0"
                   >
-                    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+                    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
                       <div className="flex items-center gap-1.5">
-                        <MessageSquare className="size-3.5 text-ardoise dark:text-pousse" aria-hidden="true" />
-                        <h2 className="font-display text-xs font-bold text-heading">
+                        <MessageSquare
+                          className="size-3.5 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <h2 className="text-[12.5px] font-semibold text-heading">
                           Comments &amp; Discussions
                         </h2>
                       </div>
@@ -1156,46 +1297,44 @@ export default function MacroDocsPage() {
                         type="button"
                         onClick={() => setCommentsOpen(false)}
                         aria-label="Collapse comments panel"
-                        className="inline-flex size-6 items-center justify-center rounded-md text-ardoise hover:bg-card hover:text-heading"
+                        className="inline-flex size-6 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-card hover:text-heading"
                       >
                         <X className="size-3.5" aria-hidden="true" />
                       </button>
                     </div>
 
-                    {/* Open / Resolved / All Filter Tabs */}
-                    <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-1.5">
-                      {(
-                        [
-                          { id: 'open', label: `Open (${openCommentsCount})` },
-                          { id: 'resolved', label: `Resolved (${resolvedCommentsCount})` },
-                          { id: 'all', label: `All (${allComments.length})` },
-                        ] as const
-                      ).map((tabItem) => (
-                        <button
-                          key={tabItem.id}
-                          type="button"
-                          onClick={() => setCommentFilter(tabItem.id)}
-                          className={cn(
-                            'rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold transition-colors',
-                            commentFilter === tabItem.id
-                              ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                              : 'text-ardoise hover:bg-card hover:text-heading dark:text-muted-foreground',
-                          )}
-                        >
-                          {tabItem.label}
-                        </button>
-                      ))}
+                    {/* Open / Resolved / All Segmented Filter */}
+                    <div className="shrink-0 border-b border-border px-3 py-1.5">
+                      <div className="studio-seg grid grid-cols-3">
+                        {(
+                          [
+                            { id: 'open', label: `Open (${openCommentsCount})` },
+                            { id: 'resolved', label: `Done (${resolvedCommentsCount})` },
+                            { id: 'all', label: `All (${allComments.length})` },
+                          ] as const
+                        ).map((tabItem) => (
+                          <button
+                            key={tabItem.id}
+                            type="button"
+                            data-active={commentFilter === tabItem.id ? 'true' : 'false'}
+                            onClick={() => setCommentFilter(tabItem.id)}
+                            className="studio-seg-btn justify-center px-1 text-[11px]"
+                          >
+                            {tabItem.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
 
                     {/* Comment Thread List */}
-                    <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
+                    <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
                       {commentsQuery.isLoading ? (
                         <div className="grid gap-2">
-                          <Skeleton className="h-20 w-full rounded-xl" />
-                          <Skeleton className="h-20 w-full rounded-xl" />
+                          <Skeleton className="h-20 w-full rounded-[8px]" />
+                          <Skeleton className="h-20 w-full rounded-[8px]" />
                         </div>
                       ) : visibleComments.length === 0 ? (
-                        <p className="rounded-xl border border-dashed border-border bg-card/60 px-3 py-5 text-center text-[11px] leading-relaxed text-ardoise dark:text-muted-foreground">
+                        <p className="rounded-[8px] border border-dashed border-border bg-card/60 px-3 py-5 text-center text-[11.5px] leading-relaxed text-muted-foreground">
                           {commentFilter === 'resolved'
                             ? 'No resolved discussions on this document yet.'
                             : 'No open discussions yet. Select text in the editor and click Quote Comment or post below.'}
@@ -1205,9 +1344,9 @@ export default function MacroDocsPage() {
                           <article
                             key={comment.id}
                             className={cn(
-                              'grid gap-2 rounded-xl border p-2.5 text-xs transition-colors',
+                              'grid gap-2 rounded-[8px] border p-2.5 text-xs transition-colors',
                               comment.resolved
-                                ? 'border-border/70 bg-card/55 opacity-75'
+                                ? 'border-border/70 bg-card/60 opacity-75'
                                 : 'border-border bg-card shadow-xs',
                             )}
                           >
@@ -1216,7 +1355,7 @@ export default function MacroDocsPage() {
                                 <p className="truncate font-semibold text-heading">
                                   {comment.author_name}
                                 </p>
-                                <p className="font-mono text-[10px] text-ardoise dark:text-muted-foreground">
+                                <p className="font-mono text-[10px] text-muted-foreground">
                                   {formatCommentTime(comment.created_at)}
                                 </p>
                               </div>
@@ -1225,10 +1364,10 @@ export default function MacroDocsPage() {
                                 disabled={toggleResolveComment.isPending}
                                 onClick={() => void handleToggleCommentResolved(comment)}
                                 className={cn(
-                                  'inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 font-mono text-[10px] font-semibold transition-colors',
+                                  'inline-flex h-6 shrink-0 items-center gap-1 rounded-[5px] border px-2 font-mono text-[10px] font-medium transition-colors',
                                   comment.resolved
-                                    ? 'border-border bg-bruine/60 text-ardoise hover:bg-card hover:text-heading dark:bg-muted'
-                                    : 'border-pousse/70 bg-pousse-soft/70 text-averse hover:bg-pousse',
+                                    ? 'border-border bg-surface-subtle text-muted-foreground hover:bg-card hover:text-heading'
+                                    : 'border-primary/30 bg-success-soft/75 text-success-text hover:bg-success-soft',
                                 )}
                               >
                                 {comment.resolved ? (
@@ -1250,7 +1389,7 @@ export default function MacroDocsPage() {
                                 type="button"
                                 onClick={() => handleJumpToQuote(comment.quote_excerpt)}
                                 title="Click to locate anchored quote in editor"
-                                className="rounded-lg border-l-2 border-eclaircie bg-bruine/55 px-2 py-1.5 text-left text-[11px] italic leading-snug text-ardoise transition-colors hover:bg-bruine dark:bg-muted/60 dark:text-muted-foreground"
+                                className="rounded-[6px] border border-divider border-l-2 border-l-primary bg-surface-subtle/75 px-2 py-1.5 text-left text-[11px] italic leading-snug text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-heading"
                               >
                                 &ldquo;{comment.quote_excerpt}&rdquo;
                               </button>
@@ -1261,7 +1400,7 @@ export default function MacroDocsPage() {
                             </p>
 
                             {comment.resolved && comment.resolved_by ? (
-                              <p className="font-mono text-[9px] text-ardoise dark:text-muted-foreground">
+                              <p className="font-mono text-[9.5px] text-muted-foreground">
                                 Resolved by {comment.resolved_by}
                               </p>
                             ) : null}
@@ -1279,13 +1418,13 @@ export default function MacroDocsPage() {
                       className="grid shrink-0 gap-2 border-t border-border bg-card p-3"
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ardoise dark:text-muted-foreground">
+                        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
                           Add Discussion
                         </span>
                         <button
                           type="button"
                           onClick={handleCaptureSelectionQuote}
-                          className="font-mono text-[10px] font-semibold text-averse underline dark:text-pousse"
+                          className="font-mono text-[10px] font-medium text-link hover:underline"
                         >
                           Use Selection
                         </button>
@@ -1296,7 +1435,7 @@ export default function MacroDocsPage() {
                         onChange={(e) => setCommentQuote(e.target.value)}
                         placeholder="Optional quote excerpt to anchor..."
                         aria-label="Anchored quote excerpt"
-                        className="h-7 rounded-lg border border-border bg-bruine/35 px-2 text-[11px] text-foreground placeholder:text-ardoise focus:border-averse focus:bg-card focus:outline-none dark:bg-muted/40"
+                        className="h-7 rounded-[6px] border border-border bg-surface-subtle/60 px-2 text-[11px] text-foreground placeholder:text-muted-foreground focus:border-primary focus:bg-card focus:outline-none"
                       />
                       <textarea
                         rows={2}
@@ -1304,12 +1443,12 @@ export default function MacroDocsPage() {
                         onChange={(e) => setCommentBody(e.target.value)}
                         placeholder="Write a note, question, or review decision..."
                         aria-label="New comment text"
-                        className="resize-none rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-ardoise focus:border-averse focus:outline-none"
+                        className="resize-none rounded-[6px] border border-border bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
                       />
                       <button
                         type="submit"
                         disabled={!commentBody.trim() || createComment.isPending}
-                        className="inline-flex h-7 items-center justify-center gap-1.5 rounded-full bg-averse px-3 text-xs font-semibold text-white transition-colors hover:bg-averse-mid disabled:opacity-45 dark:bg-pousse dark:text-averse"
+                        className="inline-flex h-7 items-center justify-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-45"
                       >
                         {createComment.isPending ? (
                           <Loader2 className="size-3 animate-spin" aria-hidden="true" />
@@ -1323,10 +1462,10 @@ export default function MacroDocsPage() {
                 ) : null}
               </div>
 
-              {/* Backlinks Footer */}
-              <footer className="shrink-0 border-t border-border bg-bruine/35 px-4 py-2.5 dark:bg-muted/30">
+              {/* Quiet Hairline Backlinks Footer */}
+              <footer className="shrink-0 border-t border-border bg-surface-sunken/60 px-4 py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+                  <span className="flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
                     <Link2 className="size-3" aria-hidden="true" />
                     <span>
                       Backlinks ({(referencesQuery.data?.references ?? []).length})
@@ -1334,7 +1473,7 @@ export default function MacroDocsPage() {
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {(referencesQuery.data?.references ?? []).length === 0 ? (
-                      <span className="text-xs text-ardoise dark:text-muted-foreground">
+                      <span className="text-xs text-muted-foreground">
                         Mention this doc in Messages or Tasks to build cross-workspace backlinks.
                       </span>
                     ) : (
@@ -1342,9 +1481,9 @@ export default function MacroDocsPage() {
                         <Link
                           key={`${ref.source_kind}-${ref.source_id}`}
                           to={ref.href}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5 text-xs font-medium text-heading hover:border-averse/45"
+                          className="studio-pill text-heading hover:border-border-strong"
                         >
-                          <span className="font-mono text-[9px] uppercase text-ardoise">
+                          <span className="font-mono text-[9.5px] uppercase text-muted-foreground">
                             {ref.source_kind}
                           </span>
                           <span>{ref.title}</span>

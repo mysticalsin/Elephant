@@ -7,16 +7,16 @@ import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
 import { Navigate, useSearchParams } from 'react-router';
 import { SignInUnavailable } from '@/components/auth/SignInUnavailable';
-import { Backdrop } from '@/components/brand/Backdrop';
 import { Lockup } from '@/components/brand/Logo';
+import { ThemeToggle } from '@/components/shell/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { OtpInput } from '@/components/ui/otp-input';
 import { api, ApiError } from '@/lib/api';
 import { safeNext, sectionsOf, useMe, type StaffUser } from '@/lib/auth';
 import { useCountdown } from '@/lib/countdown';
-import { useAuthProvider } from '@/lib/viewer';
 import { ME_KEY } from '@/lib/query';
+import { useAuthProvider } from '@/lib/viewer';
 
 export const RESEND_AFTER_SECONDS = 30;
 const PRIVACY_LINE = 'Your email address is only used to sign you in to Elephant.';
@@ -85,15 +85,20 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
   const fieldError = errors.email ? 'Enter a valid work email address.' : null;
 
   return (
-    <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-6">
+    <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-5">
       <div>
-        <h1 className="font-display text-3xl text-white">Sign in to Elephant</h1>
-        <p className="mt-2 text-muted-foreground">
+        <h1 className="text-[20px] font-semibold leading-tight tracking-[-0.02em] text-heading">
+          Sign in to Elephant
+        </h1>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
           Enter your work email and we will send you a code.
         </p>
       </div>
+
       <div>
-        <Label htmlFor="email">Work email</Label>
+        <Label htmlFor="email" className="mb-1.5 text-[12.5px] font-medium text-heading">
+          Work email
+        </Label>
         <Input
           id="email"
           type="email"
@@ -103,6 +108,7 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
           spellCheck={false}
           autoFocus
           placeholder="name@company.com"
+          className="h-9 rounded-[6px] px-3 text-[13.5px]"
           aria-invalid={fieldError ? true : undefined}
           aria-describedby={fieldError ? 'email-error' : undefined}
           {...register('email')}
@@ -111,19 +117,25 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
           <p
             id="email-error"
             role="alert"
-            className="mt-2 flex items-center gap-2 text-sm text-danger"
+            className="mt-1.5 flex items-center gap-1.5 text-[12px] text-danger"
           >
-            <CircleAlert className="size-4 shrink-0" aria-hidden="true" /> {fieldError}
+            <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+            {fieldError}
           </p>
         ) : null}
       </div>
+
       {request.isError ? (
-        <p role="alert" className="flex items-start gap-2 text-sm text-danger">
-          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{' '}
-          {requestErrorMessage(request.error)}
+        <p
+          role="alert"
+          className="flex items-start gap-2 rounded-[6px] border border-danger/25 bg-danger-soft px-3 py-2 text-[12.5px] text-danger"
+        >
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span>{requestErrorMessage(request.error)}</span>
         </p>
       ) : null}
-      <Button type="submit" size="lg" loading={request.isPending}>
+
+      <Button type="submit" size="lg" className="w-full" loading={request.isPending}>
         {request.isPending ? 'Sending code' : 'Send code'}
       </Button>
     </form>
@@ -182,15 +194,17 @@ function CodeStep({ email, onBack }: { email: string; onBack: () => void }) {
         submit(code);
       }}
       noValidate
-      className="grid grid-cols-1 gap-6"
+      className="grid grid-cols-1 gap-5"
     >
       <div>
-        <h1 className="font-display text-3xl text-white">Check your email</h1>
-        <p className="mt-2 text-muted-foreground">
+        <h1 className="text-[20px] font-semibold leading-tight tracking-[-0.02em] text-heading">
+          Check your email
+        </h1>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
           If this address can use Elephant, we&apos;ve sent a code.
         </p>
-        <p className="mt-3 flex items-center gap-2 text-sm text-foreground">
-          <MailCheck className="size-4 shrink-0 text-link" aria-hidden="true" />
+        <p className="mt-2.5 inline-flex max-w-full items-center gap-1.5 rounded-[6px] border border-border bg-surface-subtle px-2.5 py-1 text-[12px] text-foreground">
+          <MailCheck className="size-3.5 shrink-0 text-link" aria-hidden="true" />
           <span className="min-w-0 truncate">{email}</span>
         </p>
       </div>
@@ -208,18 +222,18 @@ function CodeStep({ email, onBack }: { email: string; onBack: () => void }) {
         />
       </div>
 
-      <div id="code-status" className="min-h-6 text-sm" aria-live="polite">
+      <div id="code-status" className="min-h-5 text-[12.5px]" aria-live="polite">
         {verify.isPending ? <p className="text-muted-foreground">Checking your code</p> : null}
         {verify.isError ? (
-          <p role="alert" className="flex items-start gap-2 text-danger">
-            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{' '}
-            {verifyErrorMessage(verify.error)}
+          <p role="alert" className="flex items-start gap-1.5 text-danger">
+            <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span>{verifyErrorMessage(verify.error)}</span>
           </p>
         ) : null}
         {resend.isError ? (
-          <p role="alert" className="flex items-start gap-2 text-danger">
-            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{' '}
-            {requestErrorMessage(resend.error)}
+          <p role="alert" className="flex items-start gap-1.5 text-danger">
+            <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span>{requestErrorMessage(resend.error)}</span>
           </p>
         ) : null}
         {notice && !verify.isError && !verify.isPending ? (
@@ -227,16 +241,18 @@ function CodeStep({ email, onBack }: { email: string; onBack: () => void }) {
         ) : null}
       </div>
 
-      <Button type="submit" size="lg" loading={verify.isPending} disabled={!complete}>
+      <Button type="submit" size="lg" className="w-full" loading={verify.isPending} disabled={!complete}>
         {verify.isPending ? 'Checking code' : 'Sign in'}
       </Button>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-        <Button type="button" variant="ghost" size="sm" onClick={onBack} className="-ml-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <Button type="button" variant="ghost" size="sm" onClick={onBack} className="-ml-2">
           <ArrowLeft aria-hidden="true" /> Use a different email
         </Button>
         {remaining > 0 ? (
-          <span className="text-muted-foreground">Resend code in {remaining} s</span>
+          <span className="font-mono text-[11.5px] tabular-nums text-muted-foreground">
+            Resend code in {remaining} s
+          </span>
         ) : (
           <Button
             type="button"
@@ -289,15 +305,20 @@ function PasscodeStep() {
   const passcodeError = errors.passcode ? 'Enter your access code.' : null;
 
   return (
-    <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-6">
-      <div>
-        <h1 className="font-display text-3xl text-white">Sign in to Elephant</h1>
-        <p className="mt-2 text-muted-foreground">
+    <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-4">
+      <div className="mb-1">
+        <h1 className="text-[20px] font-semibold leading-tight tracking-[-0.02em] text-heading">
+          Sign in to Elephant
+        </h1>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
           Enter your invited email and access code.
         </p>
       </div>
+
       <div>
-        <Label htmlFor="email">Email</Label>
+        <Label htmlFor="email" className="mb-1.5 text-[12.5px] font-medium text-heading">
+          Email
+        </Label>
         <Input
           id="email"
           type="email"
@@ -306,7 +327,8 @@ function PasscodeStep() {
           autoCapitalize="none"
           spellCheck={false}
           autoFocus
-          placeholder="name@gmail.com"
+          placeholder="name@company.com"
+          className="h-9 rounded-[6px] px-3 text-[13.5px]"
           aria-invalid={emailError ? true : undefined}
           aria-describedby={emailError ? 'email-error' : undefined}
           {...register('email')}
@@ -315,14 +337,18 @@ function PasscodeStep() {
           <p
             id="email-error"
             role="alert"
-            className="mt-2 flex items-center gap-2 text-sm text-danger"
+            className="mt-1.5 flex items-center gap-1.5 text-[12px] text-danger"
           >
-            <CircleAlert className="size-4 shrink-0" aria-hidden="true" /> {emailError}
+            <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+            {emailError}
           </p>
         ) : null}
       </div>
+
       <div>
-        <Label htmlFor="passcode">Access code</Label>
+        <Label htmlFor="passcode" className="mb-1.5 text-[12.5px] font-medium text-heading">
+          Access code
+        </Label>
         <div className="relative">
           <Input
             id="passcode"
@@ -331,7 +357,7 @@ function PasscodeStep() {
             autoCapitalize="none"
             spellCheck={false}
             placeholder="Enter your access code"
-            className="pr-11"
+            className="h-9 rounded-[6px] pl-3 pr-9 text-[13.5px]"
             aria-invalid={passcodeError ? true : undefined}
             aria-describedby={passcodeError ? 'passcode-error' : undefined}
             {...register('passcode')}
@@ -340,12 +366,12 @@ function PasscodeStep() {
             type="button"
             onClick={() => setShowCode((v) => !v)}
             aria-label={showCode ? 'Hide access code' : 'Show access code'}
-            className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="absolute inset-y-0 right-0 flex items-center px-2.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {showCode ? (
-              <EyeOff className="size-4" aria-hidden="true" />
+              <EyeOff className="size-3.5" aria-hidden="true" />
             ) : (
-              <Eye className="size-4" aria-hidden="true" />
+              <Eye className="size-3.5" aria-hidden="true" />
             )}
           </button>
         </div>
@@ -353,44 +379,61 @@ function PasscodeStep() {
           <p
             id="passcode-error"
             role="alert"
-            className="mt-2 flex items-center gap-2 text-sm text-danger"
+            className="mt-1.5 flex items-center gap-1.5 text-[12px] text-danger"
           >
-            <CircleAlert className="size-4 shrink-0" aria-hidden="true" /> {passcodeError}
+            <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+            {passcodeError}
           </p>
         ) : null}
       </div>
+
       {verify.isError ? (
-        <p role="alert" className="flex items-start gap-2 text-sm text-danger">
-          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{' '}
-          {passcodeErrorMessage(verify.error)}
+        <p
+          role="alert"
+          className="flex items-start gap-2 rounded-[6px] border border-danger/25 bg-danger-soft px-3 py-2 text-[12.5px] text-danger"
+        >
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span>{passcodeErrorMessage(verify.error)}</span>
         </p>
       ) : null}
-      <Button type="submit" size="lg" loading={verify.isPending}>
+
+      <Button type="submit" size="lg" className="mt-1 w-full" loading={verify.isPending}>
         {verify.isPending ? 'Signing in' : 'Sign in'}
       </Button>
     </form>
   );
 }
 
-/** Cloudflare Access One-time PIN: Access emails and checks the code, then sends the browser back to /auth/staff. */
+/** Access One-time PIN: Access emails and checks the code, then sends the browser back to /auth/staff. */
 function AccessStep({ next, refused }: { next: string; refused: boolean }) {
   return (
-    <div className="grid grid-cols-1 gap-6">
+    <div className="grid grid-cols-1 gap-5">
       <div>
-        <h1 className="font-display text-3xl text-white">Sign in to Elephant</h1>
-        <p className="mt-2 text-muted-foreground">
+        <h1 className="text-[20px] font-semibold leading-tight tracking-[-0.02em] text-heading">
+          Sign in to Elephant
+        </h1>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
           We&apos;ll email you a 6-digit code to confirm it&apos;s you.
         </p>
       </div>
+
       {refused ? (
-        <p role="alert" className="flex items-start gap-2 text-sm text-danger">
-          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> This email address
-          cannot use Elephant. Use your work email, or ask an administrator for access.
+        <p
+          role="alert"
+          className="flex items-start gap-2 rounded-[6px] border border-danger/25 bg-danger-soft px-3 py-2 text-[12.5px] text-danger"
+        >
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            This email address cannot use Elephant. Use your work email, or ask an administrator for
+            access.
+          </span>
         </p>
       ) : null}
+
       <Button
         type="button"
         size="lg"
+        className="w-full"
         onClick={() => window.location.assign(`/auth/staff?next=${encodeURIComponent(next)}`)}
       >
         Sign in with email code
@@ -408,40 +451,23 @@ export default function SignInPage() {
   if (me.data) return <Navigate to={safeNext(params.get('next'))} replace />;
 
   return (
-    <Backdrop>
-      <header className="px-6 py-8 sm:px-12">
-        <Lockup tone="white" />
+    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+      <header className="flex items-center justify-between border-b border-border/70 px-6 py-3.5 sm:px-8">
+        <Lockup tone="auto" />
+        <ThemeToggle />
       </header>
+
       <main
         id="main"
-        className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-center gap-12 px-6 pb-16 sm:px-12 lg:grid-cols-[1.2fr_1fr] lg:gap-16"
+        className="flex flex-1 flex-col items-center justify-center px-4 py-10 sm:px-6"
       >
-        <div className="vx-rise hidden lg:block">
-          <p className="mb-4 inline-flex items-center gap-2 rounded-[6px] border border-white/15 bg-white/5 px-3 py-1 font-mono text-xs uppercase tracking-[0.16em] text-pousse">
-            <span className="size-1.5 rounded-full bg-eclaircie" aria-hidden="true" />
-            Reservoir · Governed GTM &amp; Proof
-          </p>
-          <p className="font-display text-balance text-5xl font-bold leading-[1.06] tracking-tight text-white xl:text-6xl">
-            Your expertise,
-            <br />
-            <span className="text-pousse">kept and raised.</span>
-          </p>
-          <p className="mt-6 max-w-md text-balance text-lg leading-relaxed text-bruine/80">
-            Retain your team&apos;s proven methods in a private Reservoir, run them with
-            approval-gated agents, and prove every outcome.
-          </p>
-        </div>
-
-        <div
-          className="vx-rise mx-auto w-full max-w-md lg:mx-0 lg:justify-self-end"
-          style={{ animationDelay: '80ms' }}
-        >
+        <div className="vx-rise w-full max-w-[400px]" style={{ animationDelay: '80ms' }}>
           {params.get('link') === 'expired' ? (
             <div
               role="alert"
-              className="mb-4 flex items-start gap-3 rounded-[6px] border border-warning-text/40 bg-warning-soft px-4 py-3 text-sm text-warning-text"
+              className="mb-3.5 flex items-start gap-2.5 rounded-[8px] border border-warning-text/30 bg-warning-soft px-3.5 py-2.5 text-[12.5px] leading-relaxed text-warning-text"
             >
-              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
               <p>
                 {provider === 'passcode'
                   ? 'This sign-in link has expired or was already used. Sign in with your email and access code below.'
@@ -449,9 +475,10 @@ export default function SignInPage() {
               </p>
             </div>
           ) : null}
-          <div className="rounded-3xl border border-white/10 bg-card/90 p-7 shadow-pop backdrop-blur-xl sm:p-9">
+
+          <div className="rounded-[10px] border border-border bg-card p-6 shadow-card">
             {provider === undefined ? (
-              <p role="status" className="text-muted-foreground">
+              <p role="status" className="text-[13px] text-muted-foreground">
                 Loading
               </p>
             ) : provider === 'unavailable' ? (
@@ -468,12 +495,17 @@ export default function SignInPage() {
             ) : (
               <CodeStep email={email} onBack={() => setEmail(null)} />
             )}
-            <p className="mt-8 border-t border-border pt-5 text-xs leading-relaxed text-muted-foreground">
+
+            <p className="mt-6 border-t border-divider pt-4 text-[11.5px] leading-relaxed text-muted-foreground">
               {PRIVACY_LINE}
             </p>
           </div>
+
+          <p className="mt-5 text-center font-mono text-[11px] text-muted-foreground">
+            Elephant · Private Reservoir &amp; Governed GTM
+          </p>
         </div>
       </main>
-    </Backdrop>
+    </div>
   );
 }

@@ -36,7 +36,6 @@ import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { RoiCalculator } from '@/components/gtm/RoiCalculator';
 import { TraceLensesPanel } from '@/components/gtm/TraceLensesPanel';
 import { PageHeader } from '@/components/shell/PageHeader';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input, Label } from '@/components/ui/input';
@@ -731,12 +730,15 @@ export default function GtmAgentPage() {
   const proposalList = proposals.data ?? [];
   const mcpKeyList = mcpKeys.data ?? [];
   const analyticsForbidden = isGtmForbidden(analytics.error) || isGtmForbidden(auditLog.error);
+  const completedRunsCount = runList.filter((r) => r.state === 'completed').length;
+  const pendingMemoryCount = candidateList.filter((c) => c.state === 'candidate').length;
+  const openFindingsCount = lenses.data?.security_review.open_findings_count ?? 0;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       <PageHeader
         title="Elephant AI"
-        description="Chat with your workspace copilot to research accounts, launch campaigns, and draft personalized outreach."
+        description="Chat with your workspace copilot, convene the 12-persona advisory council, and verify safety logs and memory playbooks."
       />
 
       <GtmCoreStatusBanner
@@ -752,44 +754,104 @@ export default function GtmAgentPage() {
         ]}
       />
 
+      {/* Connected 4-Column Hairline KPI Strip */}
+      <section aria-label="Elephant AI overview metrics" className="studio-stats">
+        <button type="button" onClick={() => setActiveTab('copilot')} className="studio-stat">
+          <span className="studio-stat-k">
+            <span
+              className="studio-pill-dot"
+              style={{ background: 'var(--primary)' }}
+              aria-hidden="true"
+            />
+            AI Brief Runs
+          </span>
+          <span className="studio-stat-v">{runList.length}</span>
+          <span className="studio-stat-d">{completedRunsCount} completed runs</span>
+        </button>
+
+        <button type="button" onClick={() => setActiveTab('council')} className="studio-stat">
+          <span className="studio-stat-k">
+            <span
+              className="studio-pill-dot"
+              style={{ background: 'var(--studio-teal)' }}
+              aria-hidden="true"
+            />
+            Advisory Council
+          </span>
+          <span className="studio-stat-v">{councilPersonaDirectory.length || 12}</span>
+          <span className="studio-stat-d">
+            Advisors ready · {councilRuns.length} saved session{councilRuns.length === 1 ? '' : 's'}
+          </span>
+        </button>
+
+        <button type="button" onClick={() => setActiveTab('memory')} className="studio-stat">
+          <span className="studio-stat-k">
+            <span
+              className="studio-pill-dot"
+              style={{
+                background: pendingMemoryCount > 0 ? 'var(--studio-amber)' : 'var(--studio-green)',
+              }}
+              aria-hidden="true"
+            />
+            Memory Queue
+          </span>
+          <span className="studio-stat-v">{pendingMemoryCount}</span>
+          <span className="studio-stat-d">{approvedList.length} approved workspace rules</span>
+        </button>
+
+        <button type="button" onClick={() => setActiveTab('logs')} className="studio-stat">
+          <span className="studio-stat-k">
+            <span
+              className="studio-pill-dot"
+              style={{
+                background: openFindingsCount > 0 ? 'var(--studio-red)' : 'var(--studio-green)',
+              }}
+              aria-hidden="true"
+            />
+            Safety &amp; Audit
+          </span>
+          <span className="studio-stat-v">{openFindingsCount}</span>
+          <span className="studio-stat-d">
+            {openFindingsCount > 0 ? 'Open safety finding(s)' : 'SHA-256 chain intact'}
+          </span>
+        </button>
+      </section>
+
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
+        <TabsList className="flex h-auto flex-wrap">
           <TabsTrigger value="copilot">
-            <MessageSquare className="mr-1.5 size-4" aria-hidden="true" />
-            Copilot &amp; Campaigns
+            <MessageSquare className="mr-1.5 size-3.5" aria-hidden="true" />
+            Campaign Brief &amp; Copilot
           </TabsTrigger>
           <TabsTrigger value="council">
-            <Scale className="mr-1.5 size-4" aria-hidden="true" />
-            Advisory Council
+            <Scale className="mr-1.5 size-3.5" aria-hidden="true" />
+            12-Persona Advisory Council
           </TabsTrigger>
           <TabsTrigger value="logs">
-            <ShieldCheck className="mr-1.5 size-4" aria-hidden="true" />
+            <ShieldCheck className="mr-1.5 size-3.5" aria-hidden="true" />
             Activity &amp; Safety Logs ({runList.length})
           </TabsTrigger>
           <TabsTrigger value="memory">
-            <Brain className="mr-1.5 size-4" aria-hidden="true" />
+            <Brain className="mr-1.5 size-3.5" aria-hidden="true" />
             Memory ({candidateList.length})
           </TabsTrigger>
           <TabsTrigger value="audit">
-            <Activity className="mr-1.5 size-4" aria-hidden="true" />
+            <Activity className="mr-1.5 size-3.5" aria-hidden="true" />
             Audit Verification
           </TabsTrigger>
         </TabsList>
 
         {/* Tab 1: Primary Conversational AI Chat & Quick Campaign Brief */}
-        <TabsContent value="copilot" className="space-y-6">
+        <TabsContent value="copilot" className="mt-4 space-y-4">
           {/* Elephant AI Conversational Copilot */}
-          <section
-            aria-label="Elephant AI Copilot"
-            className="space-y-4 rounded-3xl border border-averse/20 bg-card p-6 shadow-(--shadow-card)"
-          >
+          <section aria-label="Elephant AI Copilot" className="studio-panel space-y-4 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
-                  <Sparkles className="size-3.5" aria-hidden="true" />
+                <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
                   Elephant AI Copilot
                 </p>
-                <h2 className="mt-0.5 text-lg font-semibold text-heading">
+                <h2 className="mt-0.5 text-[15px] font-semibold text-heading">
                   Ask, Research &amp; Draft Across Your Workspace
                 </h2>
                 <p className="text-xs text-muted-foreground">
@@ -802,48 +864,52 @@ export default function GtmAgentPage() {
                   aria-label="Chat response language"
                   value={chatLanguage}
                   onChange={(e) => setChatLanguage(e.target.value as 'en' | 'fr' | 'es' | 'pt')}
-                  className="h-8 rounded-xl border border-input bg-background px-2.5 font-mono text-xs text-foreground"
+                  className="h-7 rounded-[6px] border border-border-strong bg-card px-2 font-mono text-xs text-foreground"
                 >
                   <option value="en">EN</option>
                   <option value="fr">FR</option>
                   <option value="es">ES</option>
                   <option value="pt">PT</option>
                 </select>
-                <Badge tone="success" className="rounded-[6px] font-mono">
+                <span className="studio-pill font-mono text-[11px]">
+                  <span
+                    className="studio-pill-dot"
+                    style={{ background: 'var(--studio-green)' }}
+                    aria-hidden="true"
+                  />
                   Live Workspace Context
-                </Badge>
+                </span>
               </div>
             </div>
 
             {/* Quick Suggestion Chips */}
             <div
-              className="flex flex-wrap items-center gap-2"
+              className="flex flex-wrap items-center gap-1.5"
               role="group"
               aria-label="Elephant AI prompt suggestions"
             >
               {AGENT_CHAT_SUGGESTIONS.map((suggestion) => (
-                <Button
+                <button
                   key={suggestion}
-                  size="sm"
-                  variant="secondary"
-                  className="h-7 px-3 text-xs"
+                  type="button"
                   disabled={sendAgentChat.isPending}
                   onClick={() => void handleSendChatPrompt(suggestion)}
+                  className="inline-flex items-center gap-1.5 rounded-[6px] border border-border bg-surface-subtle/60 px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-border-strong hover:bg-card disabled:opacity-50"
                 >
-                  <Sparkles className="size-3" aria-hidden="true" />
+                  <Sparkles className="size-3 text-primary" aria-hidden="true" />
                   {suggestion}
-                </Button>
+                </button>
               ))}
             </div>
 
             {/* Multi-Turn Message History + Anchored Composer */}
-            <div className="overflow-hidden rounded-2xl border border-border bg-background/60">
+            <div className="overflow-hidden rounded-[8px] border border-border bg-surface-side/45">
               <div
                 ref={chatScrollRef}
                 className="max-h-[460px] min-h-[220px] space-y-3 overflow-y-auto p-4"
               >
                 {chatMessages.length === 0 && !sendAgentChat.isPending ? (
-                  <div className="space-y-1.5 py-6 text-center text-xs text-muted-foreground">
+                  <div className="space-y-1.5 py-8 text-center text-xs text-muted-foreground">
                     <p className="text-sm font-semibold text-heading">
                       Start a conversation with Elephant AI
                     </p>
@@ -861,16 +927,16 @@ export default function GtmAgentPage() {
                           key={msg.id}
                           className={
                             isUser
-                              ? 'ml-auto max-w-[85%] space-y-1.5 rounded-2xl border border-averse/20 bg-averse p-3.5 text-xs text-white'
-                              : 'mr-auto max-w-[92%] space-y-2 rounded-2xl border border-border bg-card p-3.5 text-xs text-foreground shadow-xs'
+                              ? 'ml-auto max-w-[85%] space-y-1.5 rounded-[8px] bg-primary p-3.5 text-xs text-primary-foreground'
+                              : 'mr-auto max-w-[92%] space-y-2 rounded-[8px] border border-border bg-card p-3.5 text-xs text-foreground shadow-[0_1px_2px_rgba(28,25,20,0.04)]'
                           }
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span
                               className={
                                 isUser
-                                  ? 'font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-pousse'
-                                  : 'inline-flex items-center gap-1.5 font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-ardoise dark:text-pousse'
+                                  ? 'font-mono text-[10.5px] font-semibold uppercase tracking-wider text-primary-foreground/80'
+                                  : 'inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-primary'
                               }
                             >
                               {!isUser ? <Bot className="size-3" aria-hidden="true" /> : null}
@@ -881,8 +947,8 @@ export default function GtmAgentPage() {
                               title={msg.created_at}
                               className={
                                 isUser
-                                  ? 'font-mono text-[0.65rem] text-bruine/75'
-                                  : 'font-mono text-[0.65rem] text-muted-foreground'
+                                  ? 'font-mono text-[10.5px] tabular-nums text-primary-foreground/75'
+                                  : 'font-mono text-[10.5px] tabular-nums text-muted-foreground'
                               }
                             >
                               {formatHumanTimestamp(msg.created_at)}
@@ -894,19 +960,18 @@ export default function GtmAgentPage() {
                           {!isUser && msg.actions_taken && msg.actions_taken.length > 0 ? (
                             <div className="flex flex-wrap gap-1.5 pt-1">
                               {msg.actions_taken.map((act, idx) => (
-                                <Badge
+                                <span
                                   key={`${msg.id}-act-${idx}`}
-                                  tone="neutral"
-                                  className="rounded-[6px] bg-accent font-mono text-[0.65rem] text-accent-foreground"
+                                  className="studio-pill font-mono text-[10.5px]"
                                 >
                                   {act}
-                                </Badge>
+                                </span>
                               ))}
                             </div>
                           ) : null}
 
                           {!isUser && msg.links && msg.links.length > 0 ? (
-                            <div className="flex flex-wrap gap-2 border-t border-border/70 pt-2">
+                            <div className="flex flex-wrap gap-2 border-t border-divider pt-2">
                               {msg.links.map((link, idx) => {
                                 const openExternal =
                                   link.to.startsWith('http://') ||
@@ -917,7 +982,6 @@ export default function GtmAgentPage() {
                                     key={`${msg.id}-lnk-${idx}`}
                                     size="sm"
                                     variant="secondary"
-                                    className="h-7 px-2.5 text-xs"
                                     asChild
                                   >
                                     <a href={link.to} target="_blank" rel="noreferrer">
@@ -930,7 +994,6 @@ export default function GtmAgentPage() {
                                     key={`${msg.id}-lnk-${idx}`}
                                     size="sm"
                                     variant="secondary"
-                                    className="h-7 px-2.5 text-xs"
                                     asChild
                                   >
                                     <Link to={link.to}>
@@ -947,12 +1010,14 @@ export default function GtmAgentPage() {
                     })}
 
                     {sendAgentChat.isPending && pendingUserMessage ? (
-                      <article className="ml-auto max-w-[85%] space-y-1.5 rounded-2xl border border-averse/20 bg-averse p-3.5 text-xs text-white">
+                      <article className="ml-auto max-w-[85%] space-y-1.5 rounded-[8px] bg-primary p-3.5 text-xs text-primary-foreground">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-pousse">
+                          <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-primary-foreground/80">
                             You
                           </span>
-                          <span className="font-mono text-[0.65rem] text-bruine/75">Just now</span>
+                          <span className="font-mono text-[10.5px] text-primary-foreground/75">
+                            Just now
+                          </span>
                         </div>
                         <p className="whitespace-pre-wrap leading-relaxed">{pendingUserMessage}</p>
                       </article>
@@ -963,14 +1028,14 @@ export default function GtmAgentPage() {
                         ref={thinkingBubbleRef}
                         role="status"
                         aria-live="polite"
-                        className="mr-auto max-w-[92%] space-y-2 rounded-2xl border border-averse/20 bg-card p-3.5 text-xs text-foreground shadow-xs"
+                        className="mr-auto max-w-[92%] space-y-2 rounded-[8px] border border-border bg-card p-3.5 text-xs text-foreground shadow-[0_1px_2px_rgba(28,25,20,0.04)]"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
+                          <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-primary">
                             <Bot className="size-3" aria-hidden="true" />
                             Elephant AI
                           </span>
-                          <span className="font-mono text-[0.65rem] text-muted-foreground">
+                          <span className="font-mono text-[10.5px] text-muted-foreground">
                             Thinking
                           </span>
                         </div>
@@ -992,14 +1057,14 @@ export default function GtmAgentPage() {
               {/* Anchored Chat Composer */}
               <form
                 onSubmit={handleChatSubmit}
-                className="flex flex-wrap items-center gap-2 border-t border-border bg-card/90 p-3"
+                className="flex flex-wrap items-center gap-2 border-t border-border bg-card p-3"
               >
                 <Input
                   aria-label="Message Elephant AI"
                   placeholder="Ask Elephant AI to inspect pipeline, summarize replies, or draft outreach with your booking link..."
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
-                  className="h-10 min-w-0 flex-1 text-sm"
+                  className="h-9 min-w-0 flex-1 rounded-[6px] text-sm"
                 />
                 <Button
                   type="submit"
@@ -1015,53 +1080,61 @@ export default function GtmAgentPage() {
           </section>
 
           {/* Quick Campaign Brief */}
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+          <section className="studio-panel space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-lg font-semibold text-heading">Quick Campaign Brief</h2>
+                <h2 className="text-[15px] font-semibold text-heading">Quick Campaign Brief</h2>
                 <p className="text-xs text-muted-foreground">
                   Describe your offer, ideal customer, and channels. Elephant AI scores accounts,
                   applies matching Rain playbooks, and prepares drafts for your review.
                 </p>
               </div>
-              <Badge
-                tone="neutral"
-                className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
-              >
+              <span className="studio-pill font-mono text-[11px]">
+                <span
+                  className="studio-pill-dot"
+                  style={{ background: 'var(--studio-green)' }}
+                  aria-hidden="true"
+                />
                 Human Approval Required
-              </Badge>
+              </span>
             </div>
 
             {/* 1-Click Brief Presets */}
             <div
-              className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-background/60 px-3.5 py-2.5"
+              className="flex flex-wrap items-center gap-1.5 rounded-[8px] border border-border bg-surface-subtle/50 px-3 py-2"
               role="group"
               aria-label="Campaign brief presets"
             >
-              <span className="font-mono text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="font-mono text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
                 Quick Templates:
               </span>
-              {BRIEF_PRESETS.map((preset) => (
-                <Button
-                  key={preset.id}
-                  size="sm"
-                  variant={campaignName === preset.campaignName ? 'primary' : 'secondary'}
-                  className="h-7 px-3 text-xs"
-                  onClick={() => {
-                    setCampaignName(preset.campaignName);
-                    setOfferSummary(preset.offerSummary);
-                    setIcpIndustry(preset.industry);
-                    setIcpPersona(preset.persona);
-                    setIcpRegion(preset.region);
-                    setChannelEmail(true);
-                    setChannelLinkedin(true);
-                    toast.success({ title: `Loaded template: ${preset.label}` });
-                  }}
-                >
-                  <Sparkles className="size-3" aria-hidden="true" />
-                  {preset.label}
-                </Button>
-              ))}
+              {BRIEF_PRESETS.map((preset) => {
+                const isSelected = campaignName === preset.campaignName;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      setCampaignName(preset.campaignName);
+                      setOfferSummary(preset.offerSummary);
+                      setIcpIndustry(preset.industry);
+                      setIcpPersona(preset.persona);
+                      setIcpRegion(preset.region);
+                      setChannelEmail(true);
+                      setChannelLinkedin(true);
+                      toast.success({ title: `Loaded template: ${preset.label}` });
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      isSelected
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border bg-card text-foreground hover:border-border-strong'
+                    }`}
+                  >
+                    <Sparkles className="size-3" aria-hidden="true" />
+                    {preset.label}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
@@ -1071,7 +1144,7 @@ export default function GtmAgentPage() {
                   id="brief-campaign"
                   value={campaignName}
                   onChange={(e) => setCampaignName(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] text-sm"
                 />
               </div>
               <div>
@@ -1080,7 +1153,7 @@ export default function GtmAgentPage() {
                   id="brief-industry"
                   value={icpIndustry}
                   onChange={(e) => setIcpIndustry(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] text-sm"
                 />
               </div>
               <div>
@@ -1089,7 +1162,7 @@ export default function GtmAgentPage() {
                   id="brief-persona"
                   value={icpPersona}
                   onChange={(e) => setIcpPersona(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] text-sm"
                 />
               </div>
             </div>
@@ -1102,7 +1175,7 @@ export default function GtmAgentPage() {
                   rows={3}
                   value={offerSummary}
                   onChange={(e) => setOfferSummary(e.target.value)}
-                  className="w-full rounded-xl border border-input bg-background p-3 text-sm"
+                  className="w-full rounded-[8px] border border-border-strong bg-surface-subtle/30 p-3 text-sm text-foreground focus:border-primary focus:bg-card focus:outline-none"
                 />
               </div>
               <div className="space-y-2.5">
@@ -1112,7 +1185,7 @@ export default function GtmAgentPage() {
                   value={icpRegion}
                   onChange={(e) => setIcpRegion(e.target.value)}
                   placeholder="EMEA / NA"
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] text-sm"
                 />
                 <div className="flex flex-wrap gap-4 pt-1 text-xs">
                   <label className="inline-flex items-center gap-1.5">
@@ -1120,6 +1193,7 @@ export default function GtmAgentPage() {
                       type="checkbox"
                       checked={channelEmail}
                       onChange={(e) => setChannelEmail(e.target.checked)}
+                      className="accent-primary"
                     />
                     Email
                   </label>
@@ -1128,6 +1202,7 @@ export default function GtmAgentPage() {
                       type="checkbox"
                       checked={channelLinkedin}
                       onChange={(e) => setChannelLinkedin(e.target.checked)}
+                      className="accent-primary"
                     />
                     LinkedIn
                   </label>
@@ -1155,20 +1230,22 @@ export default function GtmAgentPage() {
             </div>
 
             {lastBriefResult ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-pousse/50 bg-pousse-soft/25 px-4 py-3 text-xs dark:bg-averse-mid/40">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-success-text/25 bg-success-soft/50 px-4 py-3 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone="success" className="rounded-[6px] font-mono">
+                  <span className="studio-pill font-mono">
+                    <span
+                      className="studio-pill-dot"
+                      style={{ background: 'var(--studio-green)' }}
+                      aria-hidden="true"
+                    />
                     {lastBriefResult.contact_scores.length} Contact(s) Scored
-                  </Badge>
-                  <Badge
-                    tone="neutral"
-                    className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-                  >
+                  </span>
+                  <span className="studio-pill font-mono">
                     {lastBriefResult.drafts.length} Draft(s) Queued
-                  </Badge>
-                  <Badge tone="neutral" className="rounded-[6px] font-mono">
+                  </span>
+                  <span className="studio-pill font-mono">
                     {lastBriefResult.routed_skills.length} Rain Playbook(s) Applied
-                  </Badge>
+                  </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button size="sm" variant="secondary" onClick={() => setActiveTab('logs')}>
@@ -1184,10 +1261,10 @@ export default function GtmAgentPage() {
         </TabsContent>
 
         {/* Tab 2: Activity & Safety Logs */}
-        <TabsContent value="logs" className="space-y-6">
-          <section className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+        <TabsContent value="logs" className="mt-4 space-y-4">
+          <section className="studio-panel flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
             <div>
-              <h2 className="text-base font-semibold text-heading">
+              <h2 className="text-[15px] font-semibold text-heading">
                 Elephant Safety &amp; Campaign Activity
               </h2>
               <p className="text-xs text-muted-foreground">
@@ -1206,7 +1283,7 @@ export default function GtmAgentPage() {
                   setSelectedRunId(e.target.value || null);
                   setHandoffRequested(false);
                 }}
-                className="h-9 rounded-xl border border-input bg-card px-3 text-xs"
+                className="h-8 rounded-[6px] border border-border-strong bg-card px-2.5 font-mono text-xs text-foreground"
               >
                 {runList.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -1230,17 +1307,24 @@ export default function GtmAgentPage() {
 
           {/* Plan Steps Summary */}
           {activeRun ? (
-            <section className="space-y-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+            <section className="studio-panel space-y-3 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-base font-semibold text-heading">
-                  Run Plan · <span className="font-mono text-sm">{activeRun.id}</span>
+                <h3 className="text-[14px] font-semibold text-heading">
+                  Run Plan · <span className="font-mono text-xs text-muted-foreground">{activeRun.id}</span>
                 </h3>
-                <Badge
-                  tone={activeRun.state === 'completed' ? 'success' : 'neutral'}
-                  className="rounded-[6px] font-mono"
-                >
+                <span className="studio-pill font-mono">
+                  <span
+                    className="studio-pill-dot"
+                    style={{
+                      background:
+                        activeRun.state === 'completed'
+                          ? 'var(--studio-green)'
+                          : 'var(--studio-blue)',
+                    }}
+                    aria-hidden="true"
+                  />
                   {activeRun.state}
-                </Badge>
+                </span>
               </div>
               <ol className="list-decimal space-y-1 pl-5 text-xs text-foreground">
                 {parsePlanSteps(activeRun.plan_steps_json).map((step, i) => (
@@ -1252,10 +1336,10 @@ export default function GtmAgentPage() {
 
           {/* Redacted Handoff Summary */}
           {handoff.data ? (
-            <section className="space-y-3 rounded-3xl border border-primary/25 bg-card p-5 shadow-(--shadow-card)">
+            <section className="studio-panel space-y-3 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-base font-semibold text-heading">
+                  <h3 className="text-[14px] font-semibold text-heading">
                     Redacted Run Summary Brief
                   </h3>
                   <p className="font-mono text-xs text-muted-foreground">
@@ -1275,7 +1359,7 @@ export default function GtmAgentPage() {
                   Copy Markdown
                 </Button>
               </div>
-              <pre className="max-h-56 overflow-auto rounded-2xl bg-background p-4 font-mono text-xs text-foreground">
+              <pre className="max-h-56 overflow-auto rounded-[8px] border border-border bg-surface-subtle/50 p-3.5 font-mono text-xs text-foreground">
                 {handoff.data.markdown}
               </pre>
             </section>
@@ -1306,14 +1390,14 @@ export default function GtmAgentPage() {
         </TabsContent>
 
         {/* Tab 3: Memory & Playbook Promotion */}
-        <TabsContent value="memory" className="space-y-6">
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+        <TabsContent value="memory" className="mt-4 space-y-4">
+          <section className="studio-panel space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
+                <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                   Elephant AI · Workspace Memory
                 </p>
-                <h2 className="mt-0.5 text-lg font-semibold text-heading">
+                <h2 className="mt-0.5 text-[15px] font-semibold text-heading">
                   Pending Insights ({candidateList.length})
                 </h2>
                 <p className="text-xs text-muted-foreground">
@@ -1321,12 +1405,7 @@ export default function GtmAgentPage() {
                   workspace memory or promoting them into reusable Rain playbooks.
                 </p>
               </div>
-              <Badge
-                tone="neutral"
-                className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-              >
-                Human Reviewed
-              </Badge>
+              <span className="studio-pill font-mono text-[11px]">Human Reviewed</span>
             </div>
 
             {candidateList.length === 0 ? (
@@ -1337,17 +1416,25 @@ export default function GtmAgentPage() {
                 className="py-8"
               />
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {candidateList.map((cand) => {
                   const traceIds = parseStringArray(cand.trace_event_ids_json);
+                  const stateDot =
+                    cand.state === 'approved' || cand.state === 'promoted'
+                      ? 'var(--studio-green)'
+                      : cand.state === 'rejected'
+                        ? 'var(--studio-red)'
+                        : cand.state === 'superseded'
+                          ? 'var(--studio-gray)'
+                          : 'var(--studio-amber)';
                   return (
                     <article
                       key={cand.id}
-                      className="space-y-3 rounded-2xl border border-border bg-background/60 p-4"
+                      className="space-y-3 rounded-[8px] border border-border bg-surface-subtle/35 p-4"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
-                          <h3 className="text-sm font-semibold text-heading">{cand.title}</h3>
+                          <h3 className="text-[13.5px] font-semibold text-heading">{cand.title}</h3>
                           <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                             <span>Kind: {cand.kind}</span>
                             <span>·</span>
@@ -1355,30 +1442,25 @@ export default function GtmAgentPage() {
                             <span>·</span>
                             <span className="inline-flex items-center gap-1 text-foreground">
                               <span
-                                className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
+                                className="studio-pill-dot"
+                                style={{ background: 'var(--studio-orange)' }}
                                 aria-hidden="true"
                               />
                               Suggested by {cand.created_by}
                             </span>
                           </p>
                         </div>
-                        <Badge
-                          tone={
-                            cand.state === 'approved' || cand.state === 'promoted'
-                              ? 'success'
-                              : cand.state === 'rejected'
-                                ? 'danger'
-                                : cand.state === 'superseded'
-                                  ? 'neutral'
-                                  : 'warning'
-                          }
-                          className="rounded-[6px] font-mono"
-                        >
+                        <span className="studio-pill font-mono text-[11px]">
+                          <span
+                            className="studio-pill-dot"
+                            style={{ background: stateDot }}
+                            aria-hidden="true"
+                          />
                           {cand.state}
-                        </Badge>
+                        </span>
                       </div>
 
-                      <p className="whitespace-pre-wrap rounded-xl bg-card p-3 text-xs leading-relaxed text-foreground">
+                      <p className="whitespace-pre-wrap rounded-[6px] border border-border bg-card p-3 text-xs leading-relaxed text-foreground">
                         {cand.body_markdown}
                       </p>
 
@@ -1387,16 +1469,16 @@ export default function GtmAgentPage() {
                         {traceIds.map((evId) => (
                           <code
                             key={evId}
-                            className="rounded-[6px] bg-muted px-1.5 py-0.5 font-mono text-[0.65rem]"
+                            className="rounded-[5px] border border-border bg-card px-1.5 py-0.5 font-mono text-[10.5px]"
                           >
                             {evId}
                           </code>
                         ))}
                         {cand.evaluator_evidence_score !== null &&
                         cand.evaluator_evidence_score !== undefined ? (
-                          <Badge tone="neutral" className="rounded-[6px] font-mono">
+                          <span className="studio-pill font-mono text-[10.5px]">
                             Evidence {Math.round(cand.evaluator_evidence_score * 100)}%
-                          </Badge>
+                          </span>
                         ) : null}
                       </div>
 
@@ -1409,7 +1491,7 @@ export default function GtmAgentPage() {
                             onChange={(e) =>
                               setReviewReasons((prev) => ({ ...prev, [cand.id]: e.target.value }))
                             }
-                            className="h-9 max-w-xs text-xs"
+                            className="h-8 max-w-xs rounded-[6px] text-xs"
                           />
                           <Input
                             aria-label={`Superseded by ID for ${cand.title}`}
@@ -1422,7 +1504,7 @@ export default function GtmAgentPage() {
                                 [cand.id]: e.target.value,
                               }))
                             }
-                            className="h-9 max-w-[210px] font-mono text-xs"
+                            className="h-8 max-w-[210px] rounded-[6px] font-mono text-xs"
                           />
                           <datalist id={`supersede-options-${cand.id}`}>
                             {approvedList.map((mem) => (
@@ -1469,7 +1551,7 @@ export default function GtmAgentPage() {
                             onChange={(e) =>
                               setPromoteSlugs((prev) => ({ ...prev, [cand.id]: e.target.value }))
                             }
-                            className="h-9 max-w-xs text-xs"
+                            className="h-8 max-w-xs rounded-[6px] text-xs"
                           />
                           <Button
                             size="sm"
@@ -1498,7 +1580,7 @@ export default function GtmAgentPage() {
             )}
 
             {lastPromoted ? (
-              <div className="space-y-2 rounded-2xl border border-success-text/25 bg-success-soft/45 p-4 text-xs">
+              <div className="space-y-2 rounded-[8px] border border-success-text/25 bg-success-soft/55 p-4 text-xs">
                 <p className="inline-flex items-center gap-1.5 font-semibold text-success-text">
                   <CheckCircle2 className="size-4" aria-hidden="true" />
                   Saved Rain Playbook: {lastPromoted.cached_skill.skill_id}@
@@ -1508,44 +1590,44 @@ export default function GtmAgentPage() {
                   SHA-256: {lastPromoted.promoted.sha256} · Redacted categories:{' '}
                   {lastPromoted.promoted.redacted_categories.join(', ') || 'none'}
                 </p>
-                <pre className="max-h-44 overflow-auto rounded-xl bg-card p-3 font-mono text-[0.7rem] text-foreground">
+                <pre className="max-h-44 overflow-auto rounded-[6px] border border-border bg-card p-3 font-mono text-[11px] text-foreground">
                   {lastPromoted.promoted.skill_markdown}
                 </pre>
               </div>
             ) : null}
           </section>
 
-          <section className="space-y-3 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+          <section className="studio-panel space-y-3 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-heading">
+              <h2 className="text-[15px] font-semibold text-heading">
                 Approved Workspace Memories ({approvedList.length})
               </h2>
-              <Badge tone="success" className="rounded-[6px] font-mono">
+              <span className="studio-pill font-mono text-[11px]">
+                <span
+                  className="studio-pill-dot"
+                  style={{ background: 'var(--studio-green)' }}
+                  aria-hidden="true"
+                />
                 Active
-              </Badge>
+              </span>
             </div>
             {approvedList.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No approved memories active yet.</p>
+              <p className="text-xs text-muted-foreground">No approved memories active yet.</p>
             ) : (
               <ul className="grid gap-3 md:grid-cols-2">
                 {approvedList.map((mem) => (
                   <li
                     key={mem.id}
-                    className="rounded-2xl border border-border bg-background/60 p-4 text-xs"
+                    className="rounded-[8px] border border-border bg-surface-subtle/35 p-3.5 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <Badge
-                        tone="neutral"
-                        className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-                      >
-                        {mem.kind}
-                      </Badge>
-                      <span className="font-mono text-muted-foreground">
+                      <span className="studio-pill font-mono text-[10.5px]">{mem.kind}</span>
+                      <span className="font-mono tabular-nums text-muted-foreground">
                         {Math.round(mem.confidence * 100)}% conf
                       </span>
                     </div>
                     <p className="mt-2 text-foreground">{mem.content}</p>
-                    <p className="mt-1 font-mono text-[0.65rem] text-muted-foreground">
+                    <p className="mt-1.5 font-mono text-[10.5px] text-muted-foreground">
                       Ref: {mem.source_ref} · Expires{' '}
                       <time dateTime={mem.expires_at} title={mem.expires_at}>
                         {formatShortDate(mem.expires_at)}
@@ -1559,11 +1641,11 @@ export default function GtmAgentPage() {
         </TabsContent>
 
         {/* Tab 4: Audit Verification, ROI & API Keys */}
-        <TabsContent value="audit" className="space-y-6">
+        <TabsContent value="audit" className="space-y-5">
           {analyticsForbidden ? (
             <div
               role="status"
-              className="rounded-[6px] border border-warning-text/30 bg-warning-soft p-4 text-xs text-warning-text"
+              className="rounded-[8px] border border-warning-text/30 bg-warning-soft p-4 text-xs text-warning-text"
             >
               Analytics and Audit endpoints require the <code>gtm.analytics</code> section. Ask an
               admin to grant access.
@@ -1571,46 +1653,55 @@ export default function GtmAgentPage() {
           ) : (
             <>
               {/* Verified Performance Ledger */}
-              <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <section className="studio-panel overflow-hidden">
+                <div className="studio-panel-h">
                   <div>
-                    <h2 className="text-lg font-semibold text-heading">
+                    <h2 className="text-[13.5px] font-semibold text-heading">
                       Verified Performance Ledger
                     </h2>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-[11.5px] text-muted-foreground">
                       Dry-run previews are tracked separately and never mixed into live outreach
                       conversion metrics.
                     </p>
                   </div>
-                  <Badge tone="success" className="rounded-[6px]">
+                  <span className="studio-pill">
+                    <span
+                      className="studio-pill-dot"
+                      style={{ background: 'var(--studio-green)' }}
+                      aria-hidden="true"
+                    />
                     Real Metrics Only
-                  </Badge>
+                  </span>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <div className="rounded-2xl border border-success-text/25 bg-success-soft/45 p-4">
-                    <p className="text-xs font-medium text-success-text">Real Verified Sends</p>
-                    <p className="mt-1 text-2xl font-bold tabular-nums text-heading">
+                <div className="grid grid-cols-1 divide-y divide-divider sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
+                  <div className="studio-stat">
+                    <span className="studio-stat-k">Real Verified Sends</span>
+                    <span className="studio-stat-v">
                       {analytics.data?.exec_roi.real_sends ?? 0}
-                    </p>
+                    </span>
+                    <span className="studio-stat-d">Live audited deliveries</span>
                   </div>
-                  <div className="rounded-2xl border border-border bg-background/60 p-4">
-                    <p className="text-xs text-muted-foreground">Dry-run Previews</p>
-                    <p className="mt-1 text-2xl font-bold tabular-nums text-muted-foreground">
+                  <div className="studio-stat">
+                    <span className="studio-stat-k">Dry-run Previews</span>
+                    <span className="studio-stat-v text-muted-foreground">
                       {analytics.data?.exec_roi.simulated_sends ?? 0}
-                    </p>
+                    </span>
+                    <span className="studio-stat-d">Isolated from live KPIs</span>
                   </div>
-                  <div className="rounded-2xl border border-success-text/25 bg-success-soft/45 p-4">
-                    <p className="text-xs font-medium text-success-text">Real Meetings Booked</p>
-                    <p className="mt-1 text-2xl font-bold tabular-nums text-heading">
+                  <div className="studio-stat">
+                    <span className="studio-stat-k">Real Meetings Booked</span>
+                    <span className="studio-stat-v">
                       {analytics.data?.exec_roi.real_meetings_booked ?? 0}
-                    </p>
+                    </span>
+                    <span className="studio-stat-d">Confirmed buyer calls</span>
                   </div>
-                  <div className="rounded-2xl border border-border bg-background/60 p-4">
-                    <p className="text-xs text-muted-foreground">Real Positive Reply Rate</p>
-                    <p className="mt-1 text-2xl font-bold tabular-nums text-heading">
+                  <div className="studio-stat">
+                    <span className="studio-stat-k">Real Positive Reply Rate</span>
+                    <span className="studio-stat-v">
                       {((analytics.data?.exec_roi.real_positive_reply_rate ?? 0) * 100).toFixed(1)}%
-                    </p>
+                    </span>
+                    <span className="studio-stat-d">Verified buyer responses</span>
                   </div>
                 </div>
               </section>
@@ -1620,154 +1711,156 @@ export default function GtmAgentPage() {
           )}
 
           {/* AI Suggestions & Workspace API Keys */}
-          <div className="grid gap-6 lg:grid-cols-2">
-            <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-              <h2 className="text-lg font-semibold text-heading">
-                Elephant AI Suggestions ({proposalList.length})
-              </h2>
-              {proposalList.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No pending suggestions.</p>
-              ) : (
-                <ul className="space-y-3">
-                  {proposalList.map((prop) => (
-                    <li
-                      key={prop.id}
-                      className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-heading">{prop.title}</span>
-                        <Badge
-                          tone="neutral"
-                          className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-                        >
-                          {prop.status}
-                        </Badge>
-                      </div>
-                      <p className="text-muted-foreground">{prop.rationale}</p>
-                      {prop.status === 'pending' ? (
-                        <div className="flex gap-2 pt-1">
-                          <Button
-                            size="sm"
-                            loading={decideProposal.isPending}
-                            onClick={() =>
-                              void decideProposal
-                                .mutateAsync({ id: prop.id, input: { status: 'approved' } })
-                                .then(() => toast.success({ title: 'Suggestion approved' }))
-                            }
-                          >
-                            Approve
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            loading={decideProposal.isPending}
-                            onClick={() =>
-                              void decideProposal
-                                .mutateAsync({ id: prop.id, input: { status: 'dismissed' } })
-                                .then(() => toast.success({ title: 'Suggestion dismissed' }))
-                            }
-                          >
-                            Dismiss
-                          </Button>
+          <div className="grid gap-5 lg:grid-cols-2">
+            <section className="studio-panel overflow-hidden">
+              <div className="studio-panel-h">
+                <h2 className="text-[13.5px] font-semibold text-heading">
+                  Elephant AI Suggestions ({proposalList.length})
+                </h2>
+                <span className="studio-pill font-mono text-[10.5px]">Queue</span>
+              </div>
+              <div className="studio-panel-b">
+                {proposalList.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No pending suggestions.</p>
+                ) : (
+                  <ul className="space-y-2.5">
+                    {proposalList.map((prop) => (
+                      <li
+                        key={prop.id}
+                        className="space-y-2 rounded-[8px] border border-border bg-surface-subtle/35 p-3.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-heading">{prop.title}</span>
+                          <span className="studio-pill font-mono text-[10.5px]">{prop.status}</span>
                         </div>
-                      ) : null}
+                        <p className="text-muted-foreground">{prop.rationale}</p>
+                        {prop.status === 'pending' ? (
+                          <div className="flex gap-2 pt-1">
+                            <Button
+                              size="sm"
+                              loading={decideProposal.isPending}
+                              onClick={() =>
+                                void decideProposal
+                                  .mutateAsync({ id: prop.id, input: { status: 'approved' } })
+                                  .then(() => toast.success({ title: 'Suggestion approved' }))
+                              }
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              loading={decideProposal.isPending}
+                              onClick={() =>
+                                void decideProposal
+                                  .mutateAsync({ id: prop.id, input: { status: 'dismissed' } })
+                                  .then(() => toast.success({ title: 'Suggestion dismissed' }))
+                              }
+                            >
+                              Dismiss
+                            </Button>
+                          </div>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
+
+            <section className="studio-panel overflow-hidden">
+              <div className="studio-panel-h">
+                <h2 className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-heading">
+                  <KeyRound className="size-4 text-primary" aria-hidden="true" />
+                  Workspace API Keys
+                </h2>
+                <span className="studio-pill font-mono text-[10.5px]">Least Privilege</span>
+              </div>
+              <div className="studio-panel-b space-y-3.5">
+                <div className="flex gap-2">
+                  <Input
+                    aria-label="MCP API key name"
+                    placeholder="Key label (e.g. IDE Copilot)"
+                    value={mcpKeyName}
+                    onChange={(e) => setMcpKeyName(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                  <Button
+                    size="sm"
+                    loading={createMcpKey.isPending}
+                    onClick={() => void handleCreateMcpKey()}
+                  >
+                    Issue Key
+                  </Button>
+                </div>
+                {createdMcpKey ? (
+                  <div
+                    role="status"
+                    className="rounded-[8px] border border-warning-text/30 bg-warning-soft p-3 text-xs text-warning-text"
+                  >
+                    <p className="font-semibold">Copy key now (shown once):</p>
+                    <code className="mt-1 block break-all font-mono">{createdMcpKey.raw_api_key}</code>
+                  </div>
+                ) : null}
+                <ul className="space-y-2">
+                  {mcpKeyList.map((k) => (
+                    <li
+                      key={k.id}
+                      className="flex items-center justify-between gap-2 rounded-[8px] border border-border bg-surface-subtle/35 px-3.5 py-2.5 text-xs"
+                    >
+                      <div>
+                        <p className="font-semibold text-heading">{k.name}</p>
+                        <p
+                          title={k.revoked_at ?? k.created_at}
+                          className="font-mono text-[10.5px] text-muted-foreground"
+                        >
+                          {k.revoked_at
+                            ? `Revoked ${formatHumanTimestamp(k.revoked_at)}`
+                            : `Active · ${formatHumanTimestamp(k.created_at)}`}
+                        </p>
+                      </div>
+                      {!k.revoked_at ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-danger"
+                          loading={revokeMcpKey.isPending}
+                          onClick={() =>
+                            void revokeMcpKey
+                              .mutateAsync(k.id)
+                              .then(() => toast.success({ title: 'API key revoked' }))
+                          }
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          Revoke
+                        </Button>
+                      ) : (
+                        <span className="studio-pill font-mono text-[10.5px] text-danger">
+                          <span
+                            className="studio-pill-dot"
+                            style={{ background: 'var(--studio-red)' }}
+                            aria-hidden="true"
+                          />
+                          Revoked
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>
-              )}
-            </section>
-
-            <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
-                  <KeyRound className="size-5 text-primary" aria-hidden="true" />
-                  Workspace API Keys
-                </h2>
-                <Badge
-                  tone="neutral"
-                  className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-                >
-                  Least Privilege
-                </Badge>
               </div>
-              <div className="flex gap-2">
-                <Input
-                  aria-label="MCP API key name"
-                  placeholder="Key label (e.g. IDE Copilot)"
-                  value={mcpKeyName}
-                  onChange={(e) => setMcpKeyName(e.target.value)}
-                  className="h-10 text-sm"
-                />
-                <Button
-                  size="sm"
-                  loading={createMcpKey.isPending}
-                  onClick={() => void handleCreateMcpKey()}
-                >
-                  Issue Key
-                </Button>
-              </div>
-              {createdMcpKey ? (
-                <div
-                  role="status"
-                  className="rounded-[6px] border border-warning-text/30 bg-warning-soft p-3 text-xs text-warning-text"
-                >
-                  <p className="font-semibold">Copy key now (shown once):</p>
-                  <code className="mt-1 block break-all font-mono">{createdMcpKey.raw_api_key}</code>
-                </div>
-              ) : null}
-              <ul className="space-y-2">
-                {mcpKeyList.map((k) => (
-                  <li
-                    key={k.id}
-                    className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-background/60 px-3.5 py-2.5 text-xs"
-                  >
-                    <div>
-                      <p className="font-semibold text-heading">{k.name}</p>
-                      <p
-                        title={k.revoked_at ?? k.created_at}
-                        className="font-mono text-[0.7rem] text-muted-foreground"
-                      >
-                        {k.revoked_at
-                          ? `Revoked ${formatHumanTimestamp(k.revoked_at)}`
-                          : `Active · ${formatHumanTimestamp(k.created_at)}`}
-                      </p>
-                    </div>
-                    {!k.revoked_at ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-danger"
-                        loading={revokeMcpKey.isPending}
-                        onClick={() =>
-                          void revokeMcpKey
-                            .mutateAsync(k.id)
-                            .then(() => toast.success({ title: 'API key revoked' }))
-                        }
-                      >
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                        Revoke
-                      </Button>
-                    ) : (
-                      <Badge tone="danger" className="rounded-[6px]">
-                        Revoked
-                      </Badge>
-                    )}
-                  </li>
-                ))}
-              </ul>
             </section>
           </div>
 
           {/* Tamper-Evident Audit Verification */}
           {!analyticsForbidden ? (
-            <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <section className="studio-panel overflow-hidden">
+              <div className="studio-panel-h">
                 <div>
-                  <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
-                    <Lock className="size-5 text-primary" aria-hidden="true" />
+                  <h2 className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-heading">
+                    <Lock className="size-4 text-primary" aria-hidden="true" />
                     Audit Log Verification ({auditLog.data?.length ?? 0})
                   </h2>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-[11.5px] text-muted-foreground">
                     Tamper-evident SHA-256 history covering draft approvals, company merges, memory
                     reviews, and Rain playbook updates.
                   </p>
@@ -1783,100 +1876,112 @@ export default function GtmAgentPage() {
                 </Button>
               </div>
 
-              {auditVerification ? (
-                <div
-                  role="status"
-                  className={`rounded-[6px] border px-4 py-3 text-xs ${
-                    auditVerification.verified
-                      ? 'border-success-text/30 bg-success-soft text-success-text'
-                      : 'border-danger/40 bg-danger-soft text-danger'
-                  }`}
-                >
-                  <strong>
-                    {auditVerification.verified ? 'Audit Chain Verified' : 'Audit Mismatch Detected'}
-                  </strong>{' '}
-                  · {auditVerification.entry_count} entries · head seq #{auditVerification.head_seq}{' '}
-                  · head hash{' '}
-                  <code className="font-mono">{auditVerification.head_hash.slice(0, 16)}</code>
-                </div>
-              ) : null}
+              <div className="space-y-3 p-4">
+                {auditVerification ? (
+                  <div
+                    role="status"
+                    className={`rounded-[8px] border px-4 py-3 text-xs ${
+                      auditVerification.verified
+                        ? 'border-success-text/30 bg-success-soft text-success-text'
+                        : 'border-danger/40 bg-danger-soft text-danger'
+                    }`}
+                  >
+                    <strong>
+                      {auditVerification.verified
+                        ? 'Audit Chain Verified'
+                        : 'Audit Mismatch Detected'}
+                    </strong>{' '}
+                    · {auditVerification.entry_count} entries · head seq #{auditVerification.head_seq}{' '}
+                    · head hash{' '}
+                    <code className="font-mono">{auditVerification.head_hash.slice(0, 16)}</code>
+                  </div>
+                ) : null}
 
-              {(auditLog.data ?? []).length > 0 ? (
-                <div className="overflow-x-auto rounded-2xl border border-border">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-muted/60 text-muted-foreground">
-                      <tr>
-                        <th className="px-3.5 py-2 font-semibold">Seq</th>
-                        <th className="px-3.5 py-2 font-semibold">Action</th>
-                        <th className="px-3.5 py-2 font-semibold">Actor</th>
-                        <th className="px-3.5 py-2 font-semibold">Target</th>
-                        <th className="px-3.5 py-2 font-semibold">Entry Hash</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {(auditLog.data ?? []).slice(0, 20).map((entry) => (
-                        <tr key={entry.id}>
-                          <td className="px-3.5 py-2 font-mono">#{entry.seq}</td>
-                          <td className="px-3.5 py-2 font-semibold text-heading">{entry.action}</td>
-                          <td className="px-3.5 py-2 font-mono text-muted-foreground">
-                            <span className="inline-flex items-center gap-1.5">
-                              <span
-                                className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
-                                aria-hidden="true"
-                              />
-                              {entry.actor_id}
-                            </span>
-                          </td>
-                          <td className="px-3.5 py-2 font-mono text-muted-foreground">
-                            {entry.target_type}:{entry.target_id}
-                          </td>
-                          <td className="px-3.5 py-2 font-mono text-muted-foreground">
-                            {entry.entry_hash.slice(0, 14)}
-                          </td>
+                {(auditLog.data ?? []).length > 0 ? (
+                  <div className="overflow-x-auto rounded-[8px] border border-border">
+                    <table className="studio-tbl">
+                      <thead>
+                        <tr>
+                          <th>Seq</th>
+                          <th>Action</th>
+                          <th>Actor</th>
+                          <th>Target</th>
+                          <th>Entry Hash</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : null}
+                      </thead>
+                      <tbody>
+                        {(auditLog.data ?? []).slice(0, 20).map((entry) => (
+                          <tr key={entry.id}>
+                            <td className="font-mono tabular-nums text-muted-foreground">
+                              #{entry.seq}
+                            </td>
+                            <td className="font-medium text-heading">{entry.action}</td>
+                            <td className="font-mono text-[11.5px] text-muted-foreground">
+                              <span className="inline-flex items-center gap-1.5">
+                                <span
+                                  className="studio-pill-dot"
+                                  style={{ background: 'var(--studio-orange)' }}
+                                  aria-hidden="true"
+                                />
+                                {entry.actor_id}
+                              </span>
+                            </td>
+                            <td className="font-mono text-[11.5px] text-muted-foreground">
+                              {entry.target_type}:{entry.target_id}
+                            </td>
+                            <td className="font-mono text-[11.5px] text-muted-foreground">
+                              {entry.entry_hash.slice(0, 14)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+              </div>
             </section>
           ) : null}
         </TabsContent>
 
         {/* Tab 5: Rain Advisory Council */}
-        <TabsContent value="council" className="space-y-6">
+        <TabsContent value="council" className="space-y-5">
           {/* Convene Council Form */}
           <section
             aria-label="Rain Advisory Council Studio"
-            className="space-y-5 rounded-3xl border border-averse/20 bg-card p-6 shadow-(--shadow-card)"
+            className="studio-panel overflow-hidden"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="studio-panel-h">
               <div>
-                <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
-                  <Scale className="size-3.5" aria-hidden="true" />
+                <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                  <Scale className="size-3.5 text-primary" aria-hidden="true" />
                   Rain Advisory Council · 12 Domain Advisors
                 </p>
-                <h2 className="mt-0.5 text-lg font-semibold text-heading">
+                <h2 className="mt-0.5 text-[14.5px] font-semibold text-heading">
                   Multi-Persona Anti-Groupthink Deliberation
                 </h2>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-[11.5px] text-muted-foreground">
                   Stress-test pricing, positioning, enterprise deals, and rollout architecture with
                   polarity-paired Rain advisors, a mandatory Designated Dissenter, and 5-check
                   groupthink enforcement.
                 </p>
               </div>
-              <Badge
-                tone="neutral"
-                className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
-              >
+              <span className="studio-pill font-mono text-[11px]">
+                <span
+                  className="studio-pill-dot"
+                  style={{ background: 'var(--studio-green)' }}
+                  aria-hidden="true"
+                />
                 {councilPersonaDirectory.length || 12} Advisors Ready
-              </Badge>
+              </span>
             </div>
 
-            <form onSubmit={(e) => void handleDeliberateCouncil(e)} className="space-y-5">
+            <form
+              onSubmit={(e) => void handleDeliberateCouncil(e)}
+              className="studio-panel-b space-y-5"
+            >
               {/* Mode Selector */}
               <div className="space-y-2">
-                <span className="block font-mono text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="block font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
                   Deliberation Protocol
                 </span>
                 <div
@@ -1891,22 +1996,23 @@ export default function GtmAgentPage() {
                         key={opt.id}
                         type="button"
                         onClick={() => setCouncilMode(opt.id)}
-                        className={`rounded-2xl border p-3.5 text-left transition-all ${
+                        className={`rounded-[8px] border p-3 text-left transition-colors ${
                           selected
-                            ? 'border-averse bg-averse text-white shadow-xs dark:border-pousse'
-                            : 'border-border bg-background/60 text-foreground hover:border-averse/40'
+                            ? 'border-primary bg-primary/[0.06] ring-1 ring-primary/15'
+                            : 'border-border bg-card text-foreground hover:border-border-strong hover:bg-surface-subtle/40'
                         }`}
                       >
-                        <p
-                          className={`text-xs font-semibold ${selected ? 'text-pousse' : 'text-heading'}`}
-                        >
-                          {opt.label}
-                        </p>
-                        <p
-                          className={`mt-0.5 text-[11px] ${selected ? 'text-bruine/85' : 'text-muted-foreground'}`}
-                        >
-                          {opt.detail}
-                        </p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-heading">{opt.label}</p>
+                          {selected ? (
+                            <span
+                              className="studio-pill-dot"
+                              style={{ background: 'var(--primary)' }}
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                        </div>
+                        <p className="mt-1 text-[11px] text-muted-foreground">{opt.detail}</p>
                       </button>
                     );
                   })}
@@ -1915,7 +2021,7 @@ export default function GtmAgentPage() {
 
               {/* Domain Triad Selector */}
               <div className="space-y-2">
-                <span className="block font-mono text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="block font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
                   Domain Triad (Polarity Pair + Designated Dissenter)
                 </span>
                 <div
@@ -1926,17 +2032,15 @@ export default function GtmAgentPage() {
                   <button
                     type="button"
                     onClick={() => setCouncilTriad('auto')}
-                    className={`rounded-2xl border p-3 text-left transition-all ${
+                    className={`rounded-[8px] border p-3 text-left transition-colors ${
                       councilTriad === 'auto'
-                        ? 'border-averse bg-pousse-soft/45 dark:border-pousse dark:bg-averse-mid/60'
-                        : 'border-border bg-background/60 hover:border-averse/40'
+                        ? 'border-primary bg-primary/[0.06] ring-1 ring-primary/15'
+                        : 'border-border bg-card hover:border-border-strong hover:bg-surface-subtle/40'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-heading">Auto-Select Triad</span>
-                      <Badge tone="neutral" className="rounded-[6px] font-mono text-[10px]">
-                        Smart Route
-                      </Badge>
+                      <span className="studio-pill font-mono text-[10px]">Smart Route</span>
                     </div>
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       Matches your question automatically to the strongest polarity triad and
@@ -1950,15 +2054,15 @@ export default function GtmAgentPage() {
                         key={triad.id}
                         type="button"
                         onClick={() => setCouncilTriad(triad.id)}
-                        className={`rounded-2xl border p-3 text-left transition-all ${
+                        className={`rounded-[8px] border p-3 text-left transition-colors ${
                           selected
-                            ? 'border-averse bg-pousse-soft/45 dark:border-pousse dark:bg-averse-mid/60'
-                            : 'border-border bg-background/60 hover:border-averse/40'
+                            ? 'border-primary bg-primary/[0.06] ring-1 ring-primary/15'
+                            : 'border-border bg-card hover:border-border-strong hover:bg-surface-subtle/40'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-heading">{triad.label}</span>
-                          <span className="font-mono text-[10px] text-ardoise dark:text-pousse">
+                          <span className="font-mono text-[10px] font-medium text-primary">
                             1.5x Lead
                           </span>
                         </div>
@@ -1973,11 +2077,11 @@ export default function GtmAgentPage() {
 
               {/* Starter Question Chips */}
               <div
-                className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-background/60 px-3.5 py-2.5"
+                className="flex flex-wrap items-center gap-1.5 rounded-[8px] border border-border bg-surface-subtle/45 px-3 py-2"
                 role="group"
                 aria-label="Council starter questions"
               >
-                <span className="font-mono text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
                   Quick Prompts:
                 </span>
                 {COUNCIL_QUESTION_PRESETS.map((preset) => (
@@ -1986,13 +2090,13 @@ export default function GtmAgentPage() {
                     type="button"
                     size="sm"
                     variant="secondary"
-                    className="h-7 px-3 text-xs"
+                    className="h-7 px-2.5 text-[11.5px]"
                     onClick={() => {
                       setCouncilQuestion(preset.question);
                       setCouncilTriad(preset.triad);
                     }}
                   >
-                    <Sparkles className="size-3" aria-hidden="true" />
+                    <Sparkles className="size-3 text-primary" aria-hidden="true" />
                     {preset.label}
                   </Button>
                 ))}
@@ -2008,10 +2112,10 @@ export default function GtmAgentPage() {
                     value={councilQuestion}
                     onChange={(e) => setCouncilQuestion(e.target.value)}
                     placeholder="What high-stakes GTM, pricing, positioning, or enterprise deal decision should the council pressure-test?"
-                    className="w-full rounded-2xl border border-input bg-background p-3.5 text-sm text-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-ring"
+                    className="mt-1 w-full rounded-[8px] border border-border-strong bg-surface-subtle/30 p-3 text-[13px] text-foreground transition-colors focus-visible:border-primary focus-visible:bg-card focus-visible:outline-none"
                   />
                 </div>
-                <div className="space-y-2.5">
+                <div className="space-y-1">
                   <Label htmlFor="council-context">Extra Constraints (Optional)</Label>
                   <textarea
                     id="council-context"
@@ -2019,17 +2123,18 @@ export default function GtmAgentPage() {
                     value={councilContext}
                     onChange={(e) => setCouncilContext(e.target.value)}
                     placeholder="Current ACV, pipeline volume, target segment, or timeline constraints..."
-                    className="w-full rounded-2xl border border-input bg-background p-3 text-xs text-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-ring"
+                    className="mt-1 w-full rounded-[8px] border border-border-strong bg-surface-subtle/30 p-3 text-xs text-foreground transition-colors focus-visible:border-primary focus-visible:bg-card focus-visible:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-3.5">
                 <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
                   <input
                     type="checkbox"
                     checked={councilUseBrandContext}
                     onChange={(e) => setCouncilUseBrandContext(e.target.checked)}
+                    className="accent-primary"
                   />
                   Ground advisors with workspace Brand Context (ICP, proof points, objections)
                 </label>
@@ -2049,438 +2154,485 @@ export default function GtmAgentPage() {
 
           {/* Live Council Verdict Panel */}
           {activeCouncilRun ? (
-            <div className="space-y-6">
+            <div className="space-y-5">
               {/* Verdict Summary & Weighted Vote */}
-              <section
-                aria-label="Council Verdict"
-                className="space-y-5 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge
-                        tone={activeCouncilRun.consensus_reached ? 'success' : 'warning'}
-                        className="rounded-[6px] font-mono"
-                      >
+              <section aria-label="Council Verdict" className="studio-panel overflow-hidden">
+                <div className="studio-panel-h flex-wrap items-start gap-3">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="studio-pill font-mono text-[10.5px]">
+                        <span
+                          className="studio-pill-dot"
+                          style={{
+                            background: activeCouncilRun.consensus_reached
+                              ? 'var(--studio-green)'
+                              : 'var(--studio-amber)',
+                          }}
+                          aria-hidden="true"
+                        />
                         {activeCouncilRun.consensus_reached
                           ? 'Supermajority Reached (>=67%)'
                           : 'Split Decision: Founder Call'}
-                      </Badge>
-                      <Badge tone="neutral" className="rounded-[6px] font-mono">
+                      </span>
+                      <span className="studio-pill font-mono text-[10.5px]">
                         {activeCouncilRun.triad_label}
-                      </Badge>
-                      <Badge tone="neutral" className="rounded-[6px] font-mono uppercase">
+                      </span>
+                      <span className="studio-pill font-mono text-[10.5px] uppercase">
                         {activeCouncilRun.mode}
-                      </Badge>
-                      <Badge
-                        tone="neutral"
-                        className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-                      >
+                      </span>
+                      <span className="studio-pill font-mono text-[10.5px]">
                         {activeCouncilRun.synthesis_source === 'workers_ai'
                           ? 'Edge AI Synthesis'
                           : 'Structured Council Engine'}
-                      </Badge>
+                      </span>
                     </div>
-                    <h3 className="text-lg font-bold text-heading">
+                    <h3 className="text-[15px] font-semibold text-heading">
                       {activeCouncilRun.verdict_headline}
                     </h3>
                     <p className="text-xs leading-relaxed text-muted-foreground">
                       {activeCouncilRun.verdict_summary}
                     </p>
                   </div>
-                  <span className="font-mono text-[11px] text-muted-foreground">
+                  <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
                     {activeCouncilRun.id} · {formatHumanTimestamp(activeCouncilRun.created_at)}
                   </span>
                 </div>
 
-                {/* Weighted Tie-Breaker Distribution */}
-                <div className="rounded-2xl border border-border bg-background/60 p-4 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Weighted Tie-Breaker (1.5x Domain Lead:{' '}
-                      {activeCouncilRun.weighting_breakdown.domain_expert_name})
-                    </span>
-                    <span className="font-mono text-[11px] text-heading">
-                      Leading: {activeCouncilRun.weighting_breakdown.leading_stance} (
-                      {Math.round(activeCouncilRun.weighting_breakdown.leading_share * 100)}% of{' '}
-                      {activeCouncilRun.weighting_breakdown.total_weight} weight)
-                    </span>
-                  </div>
-                  <div className="mt-2.5 grid gap-2 sm:grid-cols-3">
-                    <div className="rounded-xl border border-success-text/25 bg-success-soft/40 px-3 py-2">
-                      <span className="font-mono text-[10px] uppercase text-success-text">
-                        Support Weight
+                <div className="studio-panel-b space-y-5">
+                  {/* Weighted Tie-Breaker Distribution */}
+                  <div className="overflow-hidden rounded-[8px] border border-border bg-card">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider bg-surface-side/50 px-3.5 py-2 text-xs">
+                      <span className="font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+                        Weighted Tie-Breaker (1.5x Domain Lead:{' '}
+                        {activeCouncilRun.weighting_breakdown.domain_expert_name})
                       </span>
-                      <p className="font-mono text-sm font-bold text-heading">
-                        {activeCouncilRun.weighting_breakdown.support_weight}
-                      </p>
+                      <span className="font-mono text-[11px] text-heading">
+                        Leading: {activeCouncilRun.weighting_breakdown.leading_stance} (
+                        {Math.round(activeCouncilRun.weighting_breakdown.leading_share * 100)}% of{' '}
+                        {activeCouncilRun.weighting_breakdown.total_weight} weight)
+                      </span>
                     </div>
-                    <div className="rounded-xl border border-warning-text/25 bg-warning-soft/40 px-3 py-2">
-                      <span className="font-mono text-[10px] uppercase text-warning-text">
-                        Conditional Weight
-                      </span>
-                      <p className="font-mono text-sm font-bold text-heading">
-                        {activeCouncilRun.weighting_breakdown.conditional_weight}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-danger/25 bg-danger-soft/40 px-3 py-2">
-                      <span className="font-mono text-[10px] uppercase text-danger">
-                        Challenge Weight
-                      </span>
-                      <p className="font-mono text-sm font-bold text-heading">
-                        {activeCouncilRun.weighting_breakdown.challenge_weight}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Epistemic Diversity Scorecard + 5-Check Enforcement Scan */}
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Epistemic Diversity Scorecard
-                      </span>
-                      <Badge
-                        tone={
-                          activeCouncilRun.epistemic_scorecard.convergence_risk === 'low'
-                            ? 'success'
-                            : activeCouncilRun.epistemic_scorecard.convergence_risk === 'medium'
-                              ? 'warning'
-                              : 'danger'
-                        }
-                        className="rounded-[6px] font-mono"
-                      >
-                        Convergence Risk: {activeCouncilRun.epistemic_scorecard.convergence_risk}
-                      </Badge>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-xs font-semibold text-heading">
-                        Perspective Spread:{' '}
-                        {activeCouncilRun.epistemic_scorecard.perspective_spread_1_5} / 5
-                      </span>
-                      <div className="flex flex-1 gap-1" aria-hidden="true">
-                        {[1, 2, 3, 4, 5].map((step) => (
+                    <div className="grid divide-y divide-divider sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                      <div className="px-3.5 py-2.5">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.05em] text-muted-foreground">
                           <span
-                            key={step}
-                            className={`h-2 flex-1 rounded-full ${
-                              step <= activeCouncilRun.epistemic_scorecard.perspective_spread_1_5
-                                ? 'bg-averse dark:bg-pousse'
-                                : 'bg-muted'
-                            }`}
+                            className="studio-pill-dot"
+                            style={{ background: 'var(--studio-green)' }}
+                            aria-hidden="true"
                           />
-                        ))}
+                          Support Weight
+                        </span>
+                        <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-heading">
+                          {activeCouncilRun.weighting_breakdown.support_weight}
+                        </p>
+                      </div>
+                      <div className="px-3.5 py-2.5">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.05em] text-muted-foreground">
+                          <span
+                            className="studio-pill-dot"
+                            style={{ background: 'var(--studio-amber)' }}
+                            aria-hidden="true"
+                          />
+                          Conditional Weight
+                        </span>
+                        <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-heading">
+                          {activeCouncilRun.weighting_breakdown.conditional_weight}
+                        </p>
+                      </div>
+                      <div className="px-3.5 py-2.5">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.05em] text-muted-foreground">
+                          <span
+                            className="studio-pill-dot"
+                            style={{ background: 'var(--studio-red)' }}
+                            aria-hidden="true"
+                          />
+                          Challenge Weight
+                        </span>
+                        <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-heading">
+                          {activeCouncilRun.weighting_breakdown.challenge_weight}
+                        </p>
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        Object.entries(activeCouncilRun.epistemic_scorecard.evidence_mix) as Array<
-                          [CouncilEvidenceType, number]
-                        >
-                      ).map(([evType, pct]) => (
-                        <Badge
-                          key={evType}
-                          tone="neutral"
-                          className="rounded-[6px] font-mono text-[11px]"
-                        >
-                          {evType}: {pct}%
-                        </Badge>
-                      ))}
+                  </div>
+
+                  {/* Epistemic Diversity Scorecard + 5-Check Enforcement Scan */}
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="space-y-3 rounded-[8px] border border-border bg-surface-subtle/30 p-4 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+                          Epistemic Diversity Scorecard
+                        </span>
+                        <span className="studio-pill font-mono text-[10.5px]">
+                          <span
+                            className="studio-pill-dot"
+                            style={{
+                              background:
+                                activeCouncilRun.epistemic_scorecard.convergence_risk === 'low'
+                                  ? 'var(--studio-green)'
+                                  : activeCouncilRun.epistemic_scorecard.convergence_risk ===
+                                      'medium'
+                                    ? 'var(--studio-amber)'
+                                    : 'var(--studio-red)',
+                            }}
+                            aria-hidden="true"
+                          />
+                          Convergence Risk: {activeCouncilRun.epistemic_scorecard.convergence_risk}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono text-xs font-semibold tabular-nums text-heading">
+                          Perspective Spread:{' '}
+                          {activeCouncilRun.epistemic_scorecard.perspective_spread_1_5} / 5
+                        </span>
+                        <div className="flex flex-1 gap-1" aria-hidden="true">
+                          {[1, 2, 3, 4, 5].map((step) => (
+                            <span
+                              key={step}
+                              className={`h-1.5 flex-1 rounded-full ${
+                                step <= activeCouncilRun.epistemic_scorecard.perspective_spread_1_5
+                                  ? 'bg-primary'
+                                  : 'bg-divider'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          Object.entries(activeCouncilRun.epistemic_scorecard.evidence_mix) as Array<
+                            [CouncilEvidenceType, number]
+                          >
+                        ).map(([evType, pct]) => (
+                          <span key={evType} className="studio-pill font-mono text-[10.5px]">
+                            {evType}: {pct}%
+                          </span>
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        {activeCouncilRun.epistemic_scorecard.convergence_reason}
+                      </p>
                     </div>
+
+                    <div className="space-y-3 rounded-[8px] border border-border bg-surface-subtle/30 p-4 text-xs">
+                      <span className="block font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+                        5-Check Anti-Groupthink Enforcement Scan
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        <span className="studio-pill font-mono text-[10.5px]">
+                          <span
+                            className="studio-pill-dot"
+                            style={{
+                              background: activeCouncilRun.enforcement_scan.dissent_quota_passed
+                                ? 'var(--studio-green)'
+                                : 'var(--studio-amber)',
+                            }}
+                            aria-hidden="true"
+                          />
+                          Dissent Count: {activeCouncilRun.enforcement_scan.dissent_count}
+                        </span>
+                        <span className="studio-pill font-mono text-[10.5px]">
+                          <span
+                            className="studio-pill-dot"
+                            style={{
+                              background: activeCouncilRun.enforcement_scan.novelty_passed
+                                ? 'var(--studio-green)'
+                                : 'var(--studio-amber)',
+                            }}
+                            aria-hidden="true"
+                          />
+                          Novelty Gate:{' '}
+                          {activeCouncilRun.enforcement_scan.novelty_passed ? 'Passed' : 'Retry'}
+                        </span>
+                        <span className="studio-pill font-mono text-[10.5px]">
+                          <span
+                            className="studio-pill-dot"
+                            style={{
+                              background: activeCouncilRun.enforcement_scan
+                                .premature_consensus_triggered
+                                ? 'var(--studio-amber)'
+                                : 'var(--studio-green)',
+                            }}
+                            aria-hidden="true"
+                          />
+                          Consensus Check:{' '}
+                          {activeCouncilRun.enforcement_scan.premature_consensus_triggered
+                            ? 'Counterfactual Injected'
+                            : 'Balanced'}
+                        </span>
+                        <span className="studio-pill font-mono text-[10.5px]">
+                          <span
+                            className="studio-pill-dot"
+                            style={{
+                              background: activeCouncilRun.enforcement_scan
+                                .evidence_monoculture_flag
+                                ? 'var(--studio-amber)'
+                                : 'var(--studio-green)',
+                            }}
+                            aria-hidden="true"
+                          />
+                          Evidence Mix:{' '}
+                          {activeCouncilRun.enforcement_scan.evidence_monoculture_flag
+                            ? 'Monoculture Flag'
+                            : 'Multi-Modal'}
+                        </span>
+                        <span className="studio-pill font-mono text-[10.5px]">
+                          <span
+                            className="studio-pill-dot"
+                            style={{
+                              background: activeCouncilRun.enforcement_scan.anti_recursion_ok
+                                ? 'var(--studio-green)'
+                                : 'var(--studio-red)',
+                            }}
+                            aria-hidden="true"
+                          />
+                          Anti-Recursion:{' '}
+                          {activeCouncilRun.enforcement_scan.anti_recursion_ok
+                            ? 'Bounded'
+                            : 'Capped'}
+                        </span>
+                      </div>
+                      {activeCouncilRun.enforcement_scan.forced_counterfactual ? (
+                        <div className="rounded-[6px] border border-warning-text/30 bg-warning-soft/50 p-3 text-[11px] text-warning-text">
+                          <strong className="font-semibold">Forced Counterfactual:</strong>{' '}
+                          {activeCouncilRun.enforcement_scan.forced_counterfactual}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-muted-foreground">
+                          All 5 deliberation guardrails passed with natural orthogonal disagreement.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Unresolved Questions & Next Steps */}
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="space-y-2 rounded-[8px] border border-border bg-surface-subtle/30 p-4 text-xs">
+                      <h4 className="font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+                        Unresolved Questions (Verify First)
+                      </h4>
+                      <ul className="list-disc space-y-1.5 pl-4 text-foreground">
+                        {activeCouncilRun.unresolved_questions.map((q, idx) => (
+                          <li key={`uq-${idx}`}>{q}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="space-y-2 rounded-[8px] border border-border bg-surface-subtle/30 p-4 text-xs">
+                      <h4 className="font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+                        Recommended Next Steps
+                      </h4>
+                      <ol className="list-decimal space-y-1.5 pl-4 text-foreground">
+                        {activeCouncilRun.recommended_next_steps.map((step, idx) => (
+                          <li key={`ns-${idx}`}>{step}</li>
+                        ))}
+                      </ol>
+                    </div>
+                  </div>
+
+                  {/* Minority Report */}
+                  <div className="space-y-2 rounded-[8px] border border-warning-text/30 bg-warning-soft/45 p-4 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.06em] text-warning-text">
+                        <AlertTriangle className="size-3.5" aria-hidden="true" />
+                        Minority Report · {activeCouncilRun.minority_report.author_name}
+                      </span>
+                      <span className="studio-pill font-mono text-[10.5px] text-warning-text">
+                        <span
+                          className="studio-pill-dot"
+                          style={{ background: 'var(--studio-amber)' }}
+                          aria-hidden="true"
+                        />
+                        Tripwire Active
+                      </span>
+                    </div>
+                    <p className="font-semibold text-heading">
+                      {activeCouncilRun.minority_report.headline}
+                    </p>
+                    <p className="text-foreground">
+                      {activeCouncilRun.minority_report.core_objection}
+                    </p>
                     <p className="text-[11px] text-muted-foreground">
-                      {activeCouncilRun.epistemic_scorecard.convergence_reason}
+                      <strong className="text-heading">Flip Condition:</strong>{' '}
+                      {activeCouncilRun.minority_report.flip_condition}
                     </p>
                   </div>
 
-                  <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4 text-xs">
-                    <span className="block font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      5-Check Anti-Groupthink Enforcement Scan
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      <Badge
-                        tone={
-                          activeCouncilRun.enforcement_scan.dissent_quota_passed
-                            ? 'success'
-                            : 'warning'
-                        }
-                        className="rounded-[6px] font-mono"
-                      >
-                        Dissent Count: {activeCouncilRun.enforcement_scan.dissent_count}
-                      </Badge>
-                      <Badge
-                        tone={
-                          activeCouncilRun.enforcement_scan.novelty_passed ? 'success' : 'warning'
-                        }
-                        className="rounded-[6px] font-mono"
-                      >
-                        Novelty Gate:{' '}
-                        {activeCouncilRun.enforcement_scan.novelty_passed ? 'Passed' : 'Retry'}
-                      </Badge>
-                      <Badge
-                        tone={
-                          activeCouncilRun.enforcement_scan.premature_consensus_triggered
-                            ? 'warning'
-                            : 'success'
-                        }
-                        className="rounded-[6px] font-mono"
-                      >
-                        Consensus Check:{' '}
-                        {activeCouncilRun.enforcement_scan.premature_consensus_triggered
-                          ? 'Counterfactual Injected'
-                          : 'Balanced'}
-                      </Badge>
-                      <Badge
-                        tone={
-                          activeCouncilRun.enforcement_scan.evidence_monoculture_flag
-                            ? 'warning'
-                            : 'success'
-                        }
-                        className="rounded-[6px] font-mono"
-                      >
-                        Evidence Mix:{' '}
-                        {activeCouncilRun.enforcement_scan.evidence_monoculture_flag
-                          ? 'Monoculture Flag'
-                          : 'Multi-Modal'}
-                      </Badge>
-                      <Badge
-                        tone={
-                          activeCouncilRun.enforcement_scan.anti_recursion_ok
-                            ? 'success'
-                            : 'danger'
-                        }
-                        className="rounded-[6px] font-mono"
-                      >
-                        Anti-Recursion:{' '}
-                        {activeCouncilRun.enforcement_scan.anti_recursion_ok ? 'Bounded' : 'Capped'}
-                      </Badge>
-                    </div>
-                    {activeCouncilRun.enforcement_scan.forced_counterfactual ? (
-                      <div className="rounded-xl border border-warning-text/30 bg-warning-soft/50 p-3 text-[11px] text-warning-text">
-                        <strong className="font-semibold">Forced Counterfactual:</strong>{' '}
-                        {activeCouncilRun.enforcement_scan.forced_counterfactual}
-                      </div>
-                    ) : (
-                      <p className="text-[11px] text-muted-foreground">
-                        All 5 deliberation guardrails passed with natural orthogonal disagreement.
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Unresolved Questions & Next Steps */}
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
-                    <h4 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                      Unresolved Questions (Verify First)
-                    </h4>
-                    <ul className="list-disc space-y-1.5 pl-4 text-foreground">
-                      {activeCouncilRun.unresolved_questions.map((q, idx) => (
-                        <li key={`uq-${idx}`}>{q}</li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
-                    <h4 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                      Recommended Next Steps
-                    </h4>
-                    <ol className="list-decimal space-y-1.5 pl-4 text-foreground">
-                      {activeCouncilRun.recommended_next_steps.map((step, idx) => (
-                        <li key={`ns-${idx}`}>{step}</li>
-                      ))}
-                    </ol>
-                  </div>
-                </div>
-
-                {/* Minority Report */}
-                <div className="space-y-2 rounded-2xl border border-warning-text/30 bg-warning-soft/35 p-4 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-warning-text">
-                      <AlertTriangle className="size-3.5" aria-hidden="true" />
-                      Minority Report · {activeCouncilRun.minority_report.author_name}
-                    </span>
-                    <Badge tone="warning" className="rounded-[6px] font-mono">
-                      Tripwire Active
-                    </Badge>
-                  </div>
-                  <p className="font-semibold text-heading">
-                    {activeCouncilRun.minority_report.headline}
-                  </p>
-                  <p className="text-foreground">
-                    {activeCouncilRun.minority_report.core_objection}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    <strong className="text-heading">Flip Condition:</strong>{' '}
-                    {activeCouncilRun.minority_report.flip_condition}
-                  </p>
-                </div>
-
-                {/* Points of Disagreement */}
-                {activeCouncilRun.points_of_disagreement.length > 0 ? (
-                  <div className="space-y-2.5">
-                    <h4 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Points of Disagreement
-                    </h4>
-                    <div className="grid gap-3 lg:grid-cols-2">
-                      {activeCouncilRun.points_of_disagreement.map((pt, idx) => (
-                        <article
-                          key={`dis-${idx}`}
-                          className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs"
-                        >
-                          <p className="font-semibold text-heading">{pt.topic}</p>
-                          <p className="text-foreground">
-                            <span className="font-mono text-[11px] text-ardoise dark:text-pousse">
-                              Side A:{' '}
-                            </span>
-                            {pt.side_a}
-                          </p>
-                          <p className="text-foreground">
-                            <span className="font-mono text-[11px] text-ardoise dark:text-pousse">
-                              Side B:{' '}
-                            </span>
-                            {pt.side_b}
-                          </p>
-                          <p className="border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
-                            <strong className="text-heading">Trade-off:</strong>{' '}
-                            {pt.underlying_tradeoff} ·{' '}
-                            <strong className="text-heading">Settling Evidence:</strong>{' '}
-                            {pt.settling_evidence}
-                          </p>
-                        </article>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-
-                {/* Collapsible Member Positions */}
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Seated Advisor Positions ({activeCouncilRun.member_positions.length})
-                    </h4>
-                    <span className="text-[11px] text-muted-foreground">
-                      Expand any advisor to inspect Step 1 restatement, Round 1 thesis, and Round 2
-                      cross-examination
-                    </span>
-                  </div>
-                  <div className="space-y-2.5">
-                    {activeCouncilRun.member_positions.map((pos) => {
-                      const isOpen = Boolean(expandedCouncilPersonas[pos.persona_id]);
-                      const restatement = activeCouncilRun.problem_restatements.find(
-                        (r) => r.persona_id === pos.persona_id,
-                      );
-                      return (
-                        <article
-                          key={pos.persona_id}
-                          className="rounded-2xl border border-border bg-background/60 p-4 text-xs"
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedCouncilPersonas((prev) => ({
-                                ...prev,
-                                [pos.persona_id]: !prev[pos.persona_id],
-                              }))
-                            }
-                            aria-expanded={isOpen}
-                            className="flex w-full items-start justify-between gap-3 text-left"
+                  {/* Points of Disagreement */}
+                  {activeCouncilRun.points_of_disagreement.length > 0 ? (
+                    <div className="space-y-2.5">
+                      <h4 className="font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+                        Points of Disagreement
+                      </h4>
+                      <div className="grid gap-3 lg:grid-cols-2">
+                        {activeCouncilRun.points_of_disagreement.map((pt, idx) => (
+                          <article
+                            key={`dis-${idx}`}
+                            className="space-y-2 rounded-[8px] border border-border bg-surface-subtle/30 p-3.5 text-xs"
                           >
-                            <div className="space-y-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-semibold text-heading">
-                                  {pos.persona_name}
-                                </span>
-                                <Badge
-                                  tone={
-                                    pos.final_stance === 'support'
-                                      ? 'success'
-                                      : pos.final_stance === 'conditional'
-                                        ? 'warning'
-                                        : 'danger'
-                                  }
-                                  className="rounded-[6px] font-mono"
-                                >
-                                  {pos.final_stance}
-                                </Badge>
-                                <Badge tone="neutral" className="rounded-[6px] font-mono">
-                                  {pos.evidence_type}
-                                </Badge>
-                                {pos.voting_weight > 1 ? (
-                                  <Badge
-                                    tone="neutral"
-                                    className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
-                                  >
-                                    {pos.voting_weight}x Lead
-                                  </Badge>
-                                ) : null}
-                                {pos.is_designated_dissenter ? (
-                                  <Badge tone="warning" className="rounded-[6px] font-mono">
-                                    Designated Dissenter
-                                  </Badge>
-                                ) : null}
-                              </div>
-                              <p className="text-[11px] text-muted-foreground">{pos.role_title}</p>
-                              <p className="text-foreground">{pos.final_position}</p>
-                            </div>
-                            <span className="mt-0.5 shrink-0 text-muted-foreground">
-                              {isOpen ? (
-                                <ChevronUp className="size-4" aria-hidden="true" />
-                              ) : (
-                                <ChevronDown className="size-4" aria-hidden="true" />
-                              )}
-                            </span>
-                          </button>
+                            <p className="font-semibold text-heading">{pt.topic}</p>
+                            <p className="text-foreground">
+                              <span className="font-mono text-[11px] font-medium text-primary">
+                                Side A:{' '}
+                              </span>
+                              {pt.side_a}
+                            </p>
+                            <p className="text-foreground">
+                              <span className="font-mono text-[11px] font-medium text-muted-foreground">
+                                Side B:{' '}
+                              </span>
+                              {pt.side_b}
+                            </p>
+                            <p className="border-t border-divider pt-2 text-[11px] text-muted-foreground">
+                              <strong className="text-heading">Trade-off:</strong>{' '}
+                              {pt.underlying_tradeoff} ·{' '}
+                              <strong className="text-heading">Settling Evidence:</strong>{' '}
+                              {pt.settling_evidence}
+                            </p>
+                          </article>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
 
-                          {isOpen ? (
-                            <div className="mt-3 space-y-2.5 border-t border-border pt-3 text-[11px]">
-                              {restatement ? (
-                                <div className="rounded-xl bg-card p-3">
-                                  <p className="font-mono text-[10px] font-semibold uppercase text-muted-foreground">
-                                    Step 1 · Problem Restate Gate ({restatement.word_count} words)
-                                  </p>
-                                  <p className="mt-1 text-foreground">{restatement.restatement}</p>
-                                  <p className="mt-1 text-muted-foreground">
-                                    {restatement.alternative_framing}
-                                  </p>
+                  {/* Collapsible Member Positions */}
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+                        Seated Advisor Positions ({activeCouncilRun.member_positions.length})
+                      </h4>
+                      <span className="text-[11px] text-muted-foreground">
+                        Expand any advisor to inspect Step 1 restatement, Round 1 thesis, and Round
+                        2 cross-examination
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {activeCouncilRun.member_positions.map((pos) => {
+                        const isOpen = Boolean(expandedCouncilPersonas[pos.persona_id]);
+                        const restatement = activeCouncilRun.problem_restatements.find(
+                          (r) => r.persona_id === pos.persona_id,
+                        );
+                        return (
+                          <article
+                            key={pos.persona_id}
+                            className="rounded-[8px] border border-border bg-surface-subtle/30 p-3.5 text-xs"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedCouncilPersonas((prev) => ({
+                                  ...prev,
+                                  [pos.persona_id]: !prev[pos.persona_id],
+                                }))
+                              }
+                              aria-expanded={isOpen}
+                              className="flex w-full items-start justify-between gap-3 text-left"
+                            >
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-semibold text-heading">
+                                    {pos.persona_name}
+                                  </span>
+                                  <span className="studio-pill font-mono text-[10.5px]">
+                                    <span
+                                      className="studio-pill-dot"
+                                      style={{
+                                        background:
+                                          pos.final_stance === 'support'
+                                            ? 'var(--studio-green)'
+                                            : pos.final_stance === 'conditional'
+                                              ? 'var(--studio-amber)'
+                                              : 'var(--studio-red)',
+                                      }}
+                                      aria-hidden="true"
+                                    />
+                                    {pos.final_stance}
+                                  </span>
+                                  <span className="studio-pill font-mono text-[10.5px]">
+                                    {pos.evidence_type}
+                                  </span>
+                                  {pos.voting_weight > 1 ? (
+                                    <span className="studio-pill border-primary/30 bg-primary/[0.06] font-mono text-[10.5px] text-primary">
+                                      {pos.voting_weight}x Lead
+                                    </span>
+                                  ) : null}
+                                  {pos.is_designated_dissenter ? (
+                                    <span className="studio-pill font-mono text-[10.5px] text-warning-text">
+                                      <span
+                                        className="studio-pill-dot"
+                                        style={{ background: 'var(--studio-amber)' }}
+                                        aria-hidden="true"
+                                      />
+                                      Designated Dissenter
+                                    </span>
+                                  ) : null}
                                 </div>
-                              ) : null}
-
-                              <div className="rounded-xl bg-card p-3">
-                                <p className="font-mono text-[10px] font-semibold uppercase text-muted-foreground">
-                                  Round 1 · Blind Position ({pos.round1_stance} · confidence{' '}
-                                  {pos.round1_confidence})
+                                <p className="text-[11px] text-muted-foreground">
+                                  {pos.role_title}
                                 </p>
-                                <p className="mt-1 text-foreground">{pos.round1_thesis}</p>
-                                <p className="mt-1 text-warning-text">
-                                  <strong>Key Risk:</strong> {pos.round1_key_risk}
-                                </p>
+                                <p className="text-foreground">{pos.final_position}</p>
                               </div>
+                              <span className="mt-0.5 shrink-0 text-muted-foreground">
+                                {isOpen ? (
+                                  <ChevronUp className="size-4" aria-hidden="true" />
+                                ) : (
+                                  <ChevronDown className="size-4" aria-hidden="true" />
+                                )}
+                              </span>
+                            </button>
 
-                              {pos.round2_rebuttal ? (
-                                <div className="rounded-xl bg-card p-3">
-                                  <p className="font-mono text-[10px] font-semibold uppercase text-muted-foreground">
-                                    Round 2 · Cross-Examination
-                                  </p>
-                                  <p className="mt-1 text-foreground">
-                                    <strong>Rebuttal:</strong> {pos.round2_rebuttal}
-                                  </p>
-                                  {pos.round2_concession ? (
+                            {isOpen ? (
+                              <div className="mt-3 space-y-2 border-t border-divider pt-3 text-[11px]">
+                                {restatement ? (
+                                  <div className="rounded-[6px] border border-border bg-card p-3">
+                                    <p className="font-mono text-[10px] font-medium uppercase text-muted-foreground">
+                                      Step 1 · Problem Restate Gate ({restatement.word_count} words)
+                                    </p>
+                                    <p className="mt-1 text-foreground">
+                                      {restatement.restatement}
+                                    </p>
                                     <p className="mt-1 text-muted-foreground">
-                                      <strong>Concession:</strong> {pos.round2_concession}
+                                      {restatement.alternative_framing}
                                     </p>
-                                  ) : null}
-                                  {pos.round2_novel_claim ? (
-                                    <p className="mt-1 text-heading">
-                                      <strong>Novel Verification Test:</strong>{' '}
-                                      {pos.round2_novel_claim}
-                                    </p>
-                                  ) : null}
+                                  </div>
+                                ) : null}
+
+                                <div className="rounded-[6px] border border-border bg-card p-3">
+                                  <p className="font-mono text-[10px] font-medium uppercase text-muted-foreground">
+                                    Round 1 · Blind Position ({pos.round1_stance} · confidence{' '}
+                                    {pos.round1_confidence})
+                                  </p>
+                                  <p className="mt-1 text-foreground">{pos.round1_thesis}</p>
+                                  <p className="mt-1 text-warning-text">
+                                    <strong>Key Risk:</strong> {pos.round1_key_risk}
+                                  </p>
                                 </div>
-                              ) : null}
-                            </div>
-                          ) : null}
-                        </article>
-                      );
-                    })}
+
+                                {pos.round2_rebuttal ? (
+                                  <div className="rounded-[6px] border border-border bg-card p-3">
+                                    <p className="font-mono text-[10px] font-medium uppercase text-muted-foreground">
+                                      Round 2 · Cross-Examination
+                                    </p>
+                                    <p className="mt-1 text-foreground">
+                                      <strong>Rebuttal:</strong> {pos.round2_rebuttal}
+                                    </p>
+                                    {pos.round2_concession ? (
+                                      <p className="mt-1 text-muted-foreground">
+                                        <strong>Concession:</strong> {pos.round2_concession}
+                                      </p>
+                                    ) : null}
+                                    {pos.round2_novel_claim ? (
+                                      <p className="mt-1 text-heading">
+                                        <strong>Novel Verification Test:</strong>{' '}
+                                        {pos.round2_novel_claim}
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                ) : null}
+                              </div>
+                            ) : null}
+                          </article>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               </section>
@@ -2496,16 +2648,16 @@ export default function GtmAgentPage() {
 
           {/* Saved Council Deliberation History */}
           {councilRuns.length > 0 ? (
-            <section className="space-y-3 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-base font-semibold text-heading">
+            <section className="studio-panel overflow-hidden">
+              <div className="studio-panel-h">
+                <h3 className="text-[13.5px] font-semibold text-heading">
                   Recent Council Deliberations ({councilRuns.length})
                 </h3>
-                <span className="font-mono text-xs text-muted-foreground">
+                <span className="font-mono text-[11px] text-muted-foreground">
                   Persisted with SHA-256 audit logging
                 </span>
               </div>
-              <div className="grid gap-2.5 md:grid-cols-2">
+              <div className="studio-panel-b grid gap-2.5 md:grid-cols-2">
                 {councilRuns.map((item) => {
                   const isActive = activeCouncilRun?.id === item.id;
                   return (
@@ -2516,24 +2668,30 @@ export default function GtmAgentPage() {
                         setSelectedCouncilRunId(item.id);
                         setExpandedCouncilPersonas({});
                       }}
-                      className={`rounded-2xl border p-3.5 text-left text-xs transition-all ${
+                      className={`rounded-[8px] border p-3.5 text-left text-xs transition-colors ${
                         isActive
-                          ? 'border-averse bg-pousse-soft/35 dark:border-pousse dark:bg-averse-mid/40'
-                          : 'border-border bg-background/60 hover:border-averse/40'
+                          ? 'border-primary bg-primary/[0.06] ring-1 ring-primary/15'
+                          : 'border-border bg-card hover:border-border-strong hover:bg-surface-subtle/40'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="font-mono text-[10px] text-muted-foreground">
+                        <span className="font-mono text-[10.5px] text-muted-foreground">
                           {item.triad_label} · {item.mode}
                         </span>
-                        <Badge
-                          tone={item.consensus_reached ? 'success' : 'warning'}
-                          className="rounded-[6px] font-mono text-[10px]"
-                        >
+                        <span className="studio-pill font-mono text-[10px]">
+                          <span
+                            className="studio-pill-dot"
+                            style={{
+                              background: item.consensus_reached
+                                ? 'var(--studio-green)'
+                                : 'var(--studio-amber)',
+                            }}
+                            aria-hidden="true"
+                          />
                           {item.consensus_reached ? 'Consensus' : 'Split'}
-                        </Badge>
+                        </span>
                       </div>
-                      <p className="mt-1 line-clamp-2 font-semibold text-heading">
+                      <p className="mt-1.5 line-clamp-2 font-semibold text-heading">
                         {item.question}
                       </p>
                       <p className="mt-1 font-mono text-[10px] text-muted-foreground">

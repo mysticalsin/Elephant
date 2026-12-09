@@ -25,7 +25,6 @@ import {
   ShieldCheck,
   Sparkles,
   ThumbsDown,
-  XCircle,
   Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -601,7 +600,15 @@ export default function GtmOutboundPage() {
   );
 
   const outboxList = outbox.data ?? [];
-  const needsApprovalCount = outboxList.filter((m) => m.status === 'needs_approval').length;
+  const needsApprovalList = outboxList.filter((m) => m.status === 'needs_approval');
+  const needsApprovalCount = needsApprovalList.length;
+  const pendingLinkedinCount = needsApprovalList.filter((m) => isLinkedinChannel(m.channel)).length;
+  const pendingEmailCount = needsApprovalCount - pendingLinkedinCount;
+  const approvedReadyCount = outboxList.filter((m) => m.status === 'approved').length;
+  const sentOutboxCount = outboxList.filter(
+    (m) => m.status === 'sent' || m.status === 'sent_simulated',
+  ).length;
+  const activeCampaignCount = campaignList.filter((c) => c.status === 'active').length;
   const filteredDrafts = useMemo(() => {
     if (queueFilter === 'all') return outboxList;
     return outboxList.filter((m) => m.status === queueFilter);
@@ -958,8 +965,11 @@ export default function GtmOutboundPage() {
     handleTabChange(next);
   }
 
+  const invitePct = Math.min(100, Math.round((invitesToday / Math.max(1, inviteCap)) * 100));
+  const dmPct = Math.min(100, Math.round((dmsToday / Math.max(1, dmCap)) * 100));
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="LinkedIn & Outreach"
         description="Automate warm LinkedIn sequences, connect your browser with a private token, and review outgoing messages in one calm workspace."
@@ -969,33 +979,98 @@ export default function GtmOutboundPage() {
         errors={[outbox.error, campaigns.error, observations.error, mailboxes.error]}
       />
 
-      {/* Top Status Strip: scannable live connection, pacing, 1-click download, token, pause */}
+      {/* Connected 4-Column Hairline KPI Strip */}
+      <section aria-label="Outreach overview metrics" className="studio-stats">
+        <div className="studio-stat">
+          <span className="studio-stat-k">
+            <span
+              className="studio-pill-dot"
+              style={{
+                background: needsApprovalCount > 0 ? 'var(--studio-amber)' : 'var(--studio-green)',
+              }}
+              aria-hidden="true"
+            />
+            Pending Approvals
+          </span>
+          <span className="studio-stat-v">{needsApprovalCount}</span>
+          <span className="studio-stat-d">
+            {pendingEmailCount} Email · {pendingLinkedinCount} LinkedIn
+          </span>
+        </div>
+
+        <div className="studio-stat">
+          <span className="studio-stat-k">
+            <span
+              className="studio-pill-dot"
+              style={{ background: 'var(--studio-green)' }}
+              aria-hidden="true"
+            />
+            Approved / Ready
+          </span>
+          <span className="studio-stat-v">{approvedReadyCount}</span>
+          <span className="studio-stat-d">{sentOutboxCount} sent in outbox</span>
+        </div>
+
+        <div className="studio-stat">
+          <span className="studio-stat-k">
+            <span
+              className="studio-pill-dot"
+              style={{
+                background: isLiPaused
+                  ? 'var(--studio-gray)'
+                  : isLiConnected
+                    ? 'var(--studio-green)'
+                    : 'var(--studio-amber)',
+              }}
+              aria-hidden="true"
+            />
+            LinkedIn Daily Quota
+          </span>
+          <span className="studio-stat-v">
+            {invitesToday}/{inviteCap}
+          </span>
+          <span className="studio-stat-d">
+            {dmsToday}/{dmCap} messages ·{' '}
+            {isLiPaused ? 'Paused' : isLiConnected ? 'Bridge live' : '2-Min Setup Needed'}
+          </span>
+        </div>
+
+        <div className="studio-stat">
+          <span className="studio-stat-k">
+            <span
+              className="studio-pill-dot"
+              style={{ background: 'var(--studio-teal)' }}
+              aria-hidden="true"
+            />
+            Campaigns Active
+          </span>
+          <span className="studio-stat-v">{activeCampaignCount}</span>
+          <span className="studio-stat-d">
+            {campaignList.length} total campaign{campaignList.length === 1 ? '' : 's'}
+          </span>
+        </div>
+      </section>
+
+      {/* Calm Hairline Connection & Safety Pacing Bar */}
       <section
         aria-label="LinkedIn connection status and quick actions"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border bg-card px-4 py-3 shadow-(--shadow-card)"
+        className="studio-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5"
       >
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => handleTabChange('setup')}
-            className={cn(
-              'inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-bold transition-opacity hover:opacity-90',
-              isLiPaused
-                ? 'bg-bruine text-averse dark:bg-muted dark:text-foreground'
-                : isLiConnected
-                  ? 'bg-pousse text-averse'
-                  : 'bg-eclaircie-soft text-averse',
-            )}
+            className="studio-pill hover:border-border-strong hover:text-heading"
           >
             <span
-              className={cn(
-                'size-2 rounded-full',
-                isLiPaused
-                  ? 'bg-ardoise'
+              className="studio-pill-dot"
+              style={{
+                background: isLiPaused
+                  ? 'var(--studio-gray)'
                   : isLiConnected
-                    ? 'bg-averse'
-                    : 'bg-eclaircie',
-              )}
+                    ? 'var(--studio-green)'
+                    : 'var(--studio-amber)',
+              }}
               aria-hidden="true"
             />
             {isLiPaused
@@ -1007,14 +1082,48 @@ export default function GtmOutboundPage() {
                 : '2-Min Setup Needed'}
           </button>
 
-          <div className="flex items-center gap-2 rounded-full bg-bruine/60 px-3.5 py-1.5 font-mono text-xs text-averse dark:bg-muted/60 dark:text-foreground">
-            <span>
-              {invitesToday}/{inviteCap} invites
+          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] tabular-nums text-foreground">
+                {invitesToday}/{inviteCap} invites
+              </span>
+              <div className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-subtle">
+                <div
+                  className="h-full rounded-full transition-all"
+                  style={{
+                    width: `${invitePct}%`,
+                    background:
+                      invitePct >= 90
+                        ? 'var(--studio-red)'
+                        : invitePct >= 70
+                          ? 'var(--studio-amber)'
+                          : 'var(--primary)',
+                  }}
+                />
+              </div>
+            </div>
+            <span className="text-border" aria-hidden="true">
+              |
             </span>
-            <span className="text-muted-foreground">·</span>
-            <span>
-              {dmsToday}/{dmCap} messages
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] tabular-nums text-foreground">
+                {dmsToday}/{dmCap} messages
+              </span>
+              <div className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-subtle">
+                <div
+                  className="h-full rounded-full transition-all"
+                  style={{
+                    width: `${dmPct}%`,
+                    background:
+                      dmPct >= 90
+                        ? 'var(--studio-red)'
+                        : dmPct >= 70
+                          ? 'var(--studio-amber)'
+                          : 'var(--studio-teal)',
+                  }}
+                />
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1022,9 +1131,9 @@ export default function GtmOutboundPage() {
           <a
             href={downloadExtensionZipUrl()}
             download="elephant-linkedin-sync-extension.zip"
-            className="inline-flex items-center gap-1.5 rounded-full bg-pousse px-3.5 py-2 text-xs font-bold text-averse transition-opacity hover:opacity-90"
+            className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(28,25,20,0.05)] transition-colors hover:bg-surface-subtle"
           >
-            <Download className="size-3.5" aria-hidden="true" />
+            <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
             Download Extension (.zip)
           </a>
 
@@ -1033,8 +1142,8 @@ export default function GtmOutboundPage() {
             Connect Token
           </Button>
 
-          <div className="flex items-center gap-2 rounded-full border border-border bg-background px-3 py-1.5 text-xs">
-            <span className="font-semibold text-heading">
+          <div className="inline-flex h-7 items-center gap-2 rounded-[6px] border border-border bg-surface-subtle/60 px-2.5 text-xs">
+            <span className="font-medium text-heading">
               {isLiPaused ? 'Paused' : 'Active'}
             </span>
             <Switch
@@ -1046,43 +1155,43 @@ export default function GtmOutboundPage() {
         </div>
       </section>
 
-      {/* 5 Clean Self-Explanatory Tabs (Default: Automatic Reach-Out) */}
+      {/* Clean Segmented Workspace Tabs (Default: Automatic Reach-Out) */}
       <Tabs value={activeTab} onValueChange={handleTabChange}>
-        <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
+        <TabsList className="flex h-auto flex-wrap">
           <TabsTrigger value="autopilot">
-            <Zap className="mr-1.5 size-4" aria-hidden="true" />
+            <Zap className="mr-1.5 size-3.5" aria-hidden="true" />
             Automatic Reach-Out
           </TabsTrigger>
           <TabsTrigger value="messages">
-            <MessageSquare className="mr-1.5 size-4" aria-hidden="true" />
+            <MessageSquare className="mr-1.5 size-3.5" aria-hidden="true" />
             LinkedIn Messages
             {unreadThreads > 0 ? (
-              <span className="ml-1.5 rounded-full bg-pousse px-1.5 py-0.5 font-mono text-[10px] font-bold text-averse">
+              <span className="ml-1.5 rounded-[4px] bg-primary/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-primary">
                 {unreadThreads}
               </span>
             ) : null}
           </TabsTrigger>
           <TabsTrigger value="setup">
-            <KeyRound className="mr-1.5 size-4" aria-hidden="true" />
+            <KeyRound className="mr-1.5 size-3.5" aria-hidden="true" />
             Setup &amp; Connect Token
           </TabsTrigger>
           <TabsTrigger value="review">
-            <Mail className="mr-1.5 size-4" aria-hidden="true" />
+            <Mail className="mr-1.5 size-3.5" aria-hidden="true" />
             Review Queue &amp; Email
             {needsApprovalCount > 0 ? (
-              <span className="ml-1.5 rounded-full bg-eclaircie-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-averse">
+              <span className="ml-1.5 rounded-[4px] bg-warning-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-warning-text">
                 {needsApprovalCount}
               </span>
             ) : null}
           </TabsTrigger>
           <TabsTrigger value="content">
-            <PenLine className="mr-1.5 size-4" aria-hidden="true" />
-            Content &amp; Voice Studio
+            <PenLine className="mr-1.5 size-3.5" aria-hidden="true" />
+            Voice &amp; Firewall
           </TabsTrigger>
         </TabsList>
 
         {/* Tab 1: Automatic Reach-Out */}
-        <TabsContent value="autopilot" className="mt-5">
+        <TabsContent value="autopilot" className="mt-4">
           <LinkedInOutreachPanel
             contacts={contactList}
             bookingUrl={activeBookingUrl}
@@ -1095,7 +1204,7 @@ export default function GtmOutboundPage() {
         </TabsContent>
 
         {/* Tab 2: LinkedIn Messages */}
-        <TabsContent value="messages" className="mt-5">
+        <TabsContent value="messages" className="mt-4">
           <LinkedInOutreachPanel
             contacts={contactList}
             bookingUrl={activeBookingUrl}
@@ -1108,35 +1217,37 @@ export default function GtmOutboundPage() {
         </TabsContent>
 
         {/* Tab 3: Setup & Connect Token */}
-        <TabsContent value="setup" className="mt-5 space-y-5">
+        <TabsContent value="setup" className="mt-4 space-y-4">
           {/* Live Connection Diagnostics */}
           <section
             aria-label="Live LinkedIn connection diagnostics"
-            className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)"
+            className="studio-panel space-y-4 p-4 sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="inline-flex items-center gap-2 text-sm font-bold text-heading">
-                    <ShieldCheck className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                  <h2 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-heading">
+                    <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
                     Live Connection Diagnostics
                   </h2>
                   {verifyReport ? (
-                    <span
-                      className={cn(
-                        'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold',
-                        verifyReport.ready_for_live_send
-                          ? 'bg-pousse text-averse'
-                          : 'bg-eclaircie-soft text-averse',
-                      )}
-                    >
-                      {verifyReport.ready_for_live_send ? 'Ready for Live Sending' : 'Setup Incomplete'}
+                    <span className="studio-pill">
+                      <span
+                        className="studio-pill-dot"
+                        style={{
+                          background: verifyReport.ready_for_live_send
+                            ? 'var(--studio-green)'
+                            : 'var(--studio-amber)',
+                        }}
+                        aria-hidden="true"
+                      />
+                      {verifyReport.ready_for_live_send
+                        ? 'Ready for Live Sending'
+                        : 'Setup Incomplete'}
                     </span>
                   ) : null}
                   {verifyReport?.probe_job_id ? (
-                    <span className="rounded-full bg-bruine/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-averse dark:bg-muted dark:text-foreground">
-                      Probe queued
-                    </span>
+                    <span className="studio-pill font-mono text-[10.5px]">Probe queued</span>
                   ) : null}
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -1160,34 +1271,27 @@ export default function GtmOutboundPage() {
               <div className="space-y-3">
                 <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                   {verifyReport.checks.map((chk) => {
-                    const pillClass =
+                    const dotColor =
                       chk.status === 'pass'
-                        ? 'bg-pousse-soft text-averse'
+                        ? 'var(--studio-green)'
                         : chk.status === 'warn'
-                          ? 'bg-eclaircie-soft text-averse'
-                          : 'bg-danger-soft text-danger';
+                          ? 'var(--studio-amber)'
+                          : 'var(--studio-red)';
                     const pillLabel =
                       chk.status === 'pass' ? 'Pass' : chk.status === 'warn' ? 'Warn' : 'Fail';
                     return (
                       <div
                         key={chk.id}
-                        className="rounded-2xl border border-border bg-background/60 p-3.5"
+                        className="rounded-[8px] border border-border bg-surface-subtle/45 p-3"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-heading">{chk.label}</span>
-                          <span
-                            className={cn(
-                              'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold',
-                              pillClass,
-                            )}
-                          >
-                            {chk.status === 'pass' ? (
-                              <CheckCircle2 className="size-3" aria-hidden="true" />
-                            ) : chk.status === 'warn' ? (
-                              <AlertTriangle className="size-3" aria-hidden="true" />
-                            ) : (
-                              <XCircle className="size-3" aria-hidden="true" />
-                            )}
+                          <span className="text-xs font-semibold text-heading">{chk.label}</span>
+                          <span className="studio-pill text-[10.5px]">
+                            <span
+                              className="studio-pill-dot"
+                              style={{ background: dotColor }}
+                              aria-hidden="true"
+                            />
                             {pillLabel}
                           </span>
                         </div>
@@ -1199,8 +1303,8 @@ export default function GtmOutboundPage() {
                   })}
                 </div>
 
-                <div className="rounded-2xl border border-border bg-bruine/50 px-4 py-3 text-xs text-heading dark:bg-muted/40">
-                  <span className="font-bold">Next step:</span> {verifyReport.next_action}
+                <div className="rounded-[8px] border border-border bg-surface-subtle/60 px-3.5 py-2.5 text-xs text-heading">
+                  <span className="font-semibold">Next step:</span> {verifyReport.next_action}
                 </div>
               </div>
             ) : null}
@@ -1218,10 +1322,10 @@ export default function GtmOutboundPage() {
         </TabsContent>
 
         {/* Tab 4: Review Queue & Email */}
-        <TabsContent value="review" className="mt-5 space-y-6">
-          {/* Queue Filters + Write with Elephant AI */}
+        <TabsContent value="review" className="mt-4 space-y-4">
+          {/* Queue Filters (.studio-seg) + Write with Elephant AI */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="studio-seg" role="group" aria-label="Approval queue filter">
               {(
                 [
                   ['needs_approval', `Waiting Review (${needsApprovalCount})`],
@@ -1229,14 +1333,15 @@ export default function GtmOutboundPage() {
                   ['all', 'All Messages'],
                 ] as const
               ).map(([key, label]) => (
-                <Button
+                <button
                   key={key}
-                  size="sm"
-                  variant={queueFilter === key ? 'primary' : 'secondary'}
+                  type="button"
+                  data-active={queueFilter === key ? 'true' : 'false'}
+                  className="studio-seg-btn"
                   onClick={() => setQueueFilter(key)}
                 >
                   {label}
-                </Button>
+                </button>
               ))}
             </div>
 
@@ -1252,10 +1357,10 @@ export default function GtmOutboundPage() {
 
           {/* Elephant AI Message Writer */}
           {composerOpen ? (
-            <section className="space-y-4 rounded-3xl border border-averse/20 bg-card p-5 shadow-(--shadow-card)">
+            <section className="studio-panel space-y-4 p-4 sm:p-5">
               <div>
-                <h2 className="inline-flex items-center gap-1.5 text-sm font-bold text-heading">
-                  <Sparkles className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                <h2 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-heading">
+                  <Sparkles className="size-4 text-primary" aria-hidden="true" />
                   Write a Personalized Message with Elephant AI
                 </h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -1273,7 +1378,7 @@ export default function GtmOutboundPage() {
                     id="writer-contact"
                     value={effectiveComposerContactId}
                     onChange={(e) => setComposerContactId(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs"
+                    className="h-9 w-full rounded-[6px] border border-border-strong bg-card px-2.5 text-xs text-foreground"
                   >
                     {contactList.map((ct) => (
                       <option key={ct.id} value={ct.id}>
@@ -1291,7 +1396,7 @@ export default function GtmOutboundPage() {
                     id="writer-channel"
                     value={composerChannel}
                     onChange={(e) => setComposerChannel(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs"
+                    className="h-9 w-full rounded-[6px] border border-border-strong bg-card px-2.5 text-xs text-foreground"
                   >
                     {COMPOSER_CHANNELS.map((ch) => (
                       <option key={ch.id} value={ch.id}>
@@ -1309,7 +1414,7 @@ export default function GtmOutboundPage() {
                     id="writer-lang"
                     value={composerLanguage}
                     onChange={(e) => setComposerLanguage(e.target.value as ComposerLanguage)}
-                    className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs"
+                    className="h-9 w-full rounded-[6px] border border-border-strong bg-card px-2.5 text-xs text-foreground"
                   >
                     {COMPOSER_LANGUAGES.map((lang) => (
                       <option key={lang.id} value={lang.id}>
@@ -1327,7 +1432,7 @@ export default function GtmOutboundPage() {
                     id="writer-booking"
                     value={effectiveComposerBookingUrl}
                     onChange={(e) => setComposerBookingOverride(e.target.value)}
-                    className="h-10 text-xs"
+                    className="h-9 rounded-[6px] text-xs"
                   />
                 </div>
               </div>
@@ -1338,7 +1443,7 @@ export default function GtmOutboundPage() {
                     aria-label="Campaign context"
                     value={effectiveComposerCampaignId}
                     onChange={(e) => setComposerCampaignId(e.target.value)}
-                    className="h-9 rounded-full border border-input bg-background px-3 text-xs"
+                    className="h-8 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs text-foreground"
                   >
                     {campaignList.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1364,7 +1469,7 @@ export default function GtmOutboundPage() {
             </section>
           ) : null}
 
-          {/* Clean 2-Column Review Workspace */}
+          {/* Unified 2-Pane Hairline Approval Workspace */}
           {filteredDrafts.length === 0 ? (
             <EmptyState
               icon={ShieldCheck}
@@ -1378,230 +1483,287 @@ export default function GtmOutboundPage() {
               }
             />
           ) : (
-            <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
-              <div className="max-h-[540px] divide-y divide-border overflow-y-auto rounded-3xl border border-border bg-card shadow-(--shadow-card)">
-                {filteredDrafts.map((item) => {
-                  const selected = selectedDraft?.id === item.id;
-                  const statusMeta = outboxStatusBadge(item.status);
-                  const ct = contactList.find((c) => c.id === item.contact_id);
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setSelectedDraftId(item.id)}
-                      className={cn(
-                        'w-full space-y-1.5 p-4 text-left transition-colors',
-                        selected ? 'bg-bruine/70 dark:bg-muted/60' : 'hover:bg-accent/50',
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-sm font-semibold text-heading">
-                          {ct?.full_name || item.recipient_canonical}
-                        </span>
-                        <Badge tone={statusMeta.tone} className="rounded-full text-[10px]">
-                          {statusMeta.label}
-                        </Badge>
-                      </div>
-                      <p className="text-[11px] font-medium text-muted-foreground">
-                        {channelLabel(item.channel)}
-                        {item.subject ? ` · ${item.subject}` : ''}
-                      </p>
-                      <p className="line-clamp-2 text-xs text-foreground/85">{item.body_text}</p>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {selectedDraft ? (
-                <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-bold text-heading">
-                          {selectedContact?.full_name || selectedDraft.recipient_canonical}
-                        </h3>
-                        <Badge tone="neutral" className="rounded-full text-[11px]">
-                          {channelLabel(selectedDraft.channel)}
-                        </Badge>
-                        <Badge
-                          tone={outboxStatusBadge(selectedDraft.status).tone}
-                          className="rounded-full text-[11px]"
-                        >
-                          {outboxStatusBadge(selectedDraft.status).label}
-                        </Badge>
-                      </div>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        To: {selectedDraft.recipient_canonical}
-                      </p>
-                    </div>
-
-                    {isLinkedinChannel(selectedDraft.channel) ? (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => handleCopyAndOpenLinkedIn(selectedDraft)}
+            <section className="studio-panel overflow-hidden">
+              <div className="grid min-h-[480px] lg:grid-cols-[340px_minmax(0,1fr)]">
+                {/* Warm-Stone Left Approval Queue */}
+                <div className="max-h-[580px] overflow-y-auto border-b border-border bg-surface-side/50 lg:border-b-0 lg:border-r">
+                  <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
+                    <span className="text-xs font-semibold text-heading">
+                      Drafts ({filteredDrafts.length})
+                    </span>
+                    <span className="font-mono text-[10.5px] text-muted-foreground">
+                      Humanizer + V3 Gate
+                    </span>
+                  </div>
+                  {filteredDrafts.map((item) => {
+                    const selected = selectedDraft?.id === item.id;
+                    const statusMeta = outboxStatusBadge(item.status);
+                    const ct = contactList.find((c) => c.id === item.contact_id);
+                    const itemTone = checkReviewTone(item.body_text);
+                    const statusDot =
+                      statusMeta.tone === 'success'
+                        ? 'var(--studio-green)'
+                        : statusMeta.tone === 'warning'
+                          ? 'var(--studio-amber)'
+                          : statusMeta.tone === 'danger'
+                            ? 'var(--studio-red)'
+                            : 'var(--studio-gray)';
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setSelectedDraftId(item.id)}
+                        className={cn(
+                          'w-full space-y-1.5 border-b border-divider px-3.5 py-3 text-left transition-colors',
+                          selected
+                            ? 'border-l-2 border-l-primary bg-card shadow-[0_1px_2px_rgba(28,25,20,0.04)]'
+                            : 'border-l-2 border-l-transparent hover:bg-card/65',
+                        )}
                       >
-                        <Copy className="size-3.5" aria-hidden="true" />
-                        Copy &amp; Open LinkedIn
-                        <ExternalLink className="size-3" aria-hidden="true" />
-                      </Button>
-                    ) : null}
-                  </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[13px] font-semibold text-heading">
+                            {ct?.full_name || item.recipient_canonical}
+                          </span>
+                          <span className="studio-pill text-[10.5px]">
+                            <span
+                              className="studio-pill-dot"
+                              style={{ background: statusDot }}
+                              aria-hidden="true"
+                            />
+                            {statusMeta.label}
+                          </span>
+                        </div>
+                        <p className="truncate text-[11.5px] font-medium text-muted-foreground">
+                          {channelLabel(item.channel)}
+                          {item.subject ? ` · ${item.subject}` : ''}
+                        </p>
+                        <p className="line-clamp-2 text-xs leading-relaxed text-foreground/85">
+                          {item.body_text}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <span className="studio-pill text-[10px]">
+                            <span
+                              className="studio-pill-dot"
+                              style={{
+                                background: itemTone.passed
+                                  ? 'var(--studio-green)'
+                                  : 'var(--studio-amber)',
+                              }}
+                              aria-hidden="true"
+                            />
+                            {itemTone.passed ? 'V3 Clean' : 'Tone Check'}
+                          </span>
+                          <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                            {countWords(item.body_text)}w
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
 
-                  {!isLinkedinChannel(selectedDraft.channel) ? (
-                    <div className="space-y-1">
-                      <Label htmlFor="review-subject" className="text-xs">
-                        Subject
-                      </Label>
-                      <Input
-                        id="review-subject"
-                        value={draftSubject}
-                        onChange={(e) => {
-                          setDraftSubject(e.target.value);
-                          setDraftDirty(true);
-                        }}
-                        className="h-10 text-sm"
-                      />
-                    </div>
-                  ) : null}
-
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Label htmlFor="review-body" className="mb-0 text-xs">
-                        Message
-                      </Label>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={handleInsertReviewBookingLink}
-                          className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors hover:border-averse hover:bg-pousse-soft hover:text-averse"
-                        >
-                          <Calendar className="size-3" aria-hidden="true" />
-                          + Booking Link
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleInsertReviewLandingPage}
-                          className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors hover:border-averse hover:bg-pousse-soft hover:text-averse"
-                        >
-                          <FileText className="size-3" aria-hidden="true" />
-                          + Landing Page
-                        </button>
-                        <span
-                          title={
-                            draftToneCheck.passed
-                              ? 'Tone verified: natural, direct language'
-                              : draftToneCheck.issues.join('. ')
-                          }
-                          className={cn(
-                            'inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold',
-                            draftToneCheck.passed
-                              ? 'bg-pousse-soft text-averse dark:bg-averse-mid dark:text-pousse'
-                              : 'bg-eclaircie-soft text-averse',
-                          )}
-                        >
-                          {draftToneCheck.passed ? (
-                            <ShieldCheck className="size-3" aria-hidden="true" />
-                          ) : (
-                            <AlertTriangle className="size-3" aria-hidden="true" />
-                          )}
-                          {draftToneCheck.passed ? 'Natural tone' : 'Tone tip'} · {draftWordCount}{' '}
-                          {draftWordCount === 1 ? 'word' : 'words'}
-                        </span>
+                {/* Right Approval Editor */}
+                {selectedDraft ? (
+                  <div className="space-y-4 bg-card p-5">
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3.5">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-[15px] font-semibold text-heading">
+                            {selectedContact?.full_name || selectedDraft.recipient_canonical}
+                          </h3>
+                          <span className="studio-pill text-[11px]">
+                            {channelLabel(selectedDraft.channel)}
+                          </span>
+                          <span className="studio-pill text-[11px]">
+                            <span
+                              className="studio-pill-dot"
+                              style={{
+                                background:
+                                  outboxStatusBadge(selectedDraft.status).tone === 'success'
+                                    ? 'var(--studio-green)'
+                                    : outboxStatusBadge(selectedDraft.status).tone === 'warning'
+                                      ? 'var(--studio-amber)'
+                                      : outboxStatusBadge(selectedDraft.status).tone === 'danger'
+                                        ? 'var(--studio-red)'
+                                        : 'var(--studio-gray)',
+                              }}
+                              aria-hidden="true"
+                            />
+                            {outboxStatusBadge(selectedDraft.status).label}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                          To: {selectedDraft.recipient_canonical}
+                        </p>
                       </div>
-                    </div>
-                    <textarea
-                      id="review-body"
-                      rows={7}
-                      value={draftBody}
-                      onChange={(e) => {
-                        setDraftBody(e.target.value);
-                        setDraftDirty(true);
-                      }}
-                      className="w-full rounded-2xl border border-input bg-background p-3.5 text-sm leading-relaxed text-foreground focus:border-averse focus:outline-none"
-                    />
-                  </div>
 
-                  <div className="space-y-1">
-                    <Label htmlFor="review-booking" className="text-xs">
-                      Elephant Booking Link (optional)
-                    </Label>
-                    <Input
-                      id="review-booking"
-                      value={draftBooking}
-                      onChange={(e) => {
-                        setDraftBooking(e.target.value);
-                        setDraftDirty(true);
-                      }}
-                      placeholder={activeBookingUrl}
-                      className="h-9 text-xs"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {draftDirty ? (
+                      {isLinkedinChannel(selectedDraft.channel) ? (
                         <Button
                           size="sm"
                           variant="secondary"
-                          loading={updateOutboxDraft.isPending}
-                          onClick={() => void handleSaveDraftEdits()}
+                          onClick={() => handleCopyAndOpenLinkedIn(selectedDraft)}
                         >
-                          Save Edits
-                        </Button>
-                      ) : null}
-                      {selectedDraft.status === 'needs_approval' ? (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          loading={rejectOutbox.isPending}
-                          onClick={() => void handleSkipDraft()}
-                          className="text-muted-foreground hover:text-danger"
-                        >
-                          <ThumbsDown className="size-3.5" aria-hidden="true" />
-                          Skip
+                          <Copy className="size-3.5" aria-hidden="true" />
+                          Copy &amp; Open LinkedIn
+                          <ExternalLink className="size-3" aria-hidden="true" />
                         </Button>
                       ) : null}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {selectedDraft.status === 'needs_approval' ? (
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          loading={approveOutbox.isPending}
-                          disabled={draftDirty}
-                          onClick={() => void handleApproveDraft()}
-                        >
-                          <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                          Approve Message
-                        </Button>
-                      ) : null}
-                      {selectedDraft.status === 'approved' ? (
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          loading={dispatchOutbox.isPending}
-                          onClick={() => void handleSendApprovedDraft()}
-                        >
-                          <Send className="size-3.5" aria-hidden="true" />
-                          Send Now
-                        </Button>
-                      ) : null}
+                    {!isLinkedinChannel(selectedDraft.channel) ? (
+                      <div className="space-y-1">
+                        <Label htmlFor="review-subject" className="text-xs">
+                          Subject
+                        </Label>
+                        <Input
+                          id="review-subject"
+                          value={draftSubject}
+                          onChange={(e) => {
+                            setDraftSubject(e.target.value);
+                            setDraftDirty(true);
+                          }}
+                          className="h-9 rounded-[6px] text-sm"
+                        />
+                      </div>
+                    ) : null}
+
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Label htmlFor="review-body" className="mb-0 text-xs">
+                          Message
+                        </Label>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={handleInsertReviewBookingLink}
+                            className="studio-pill hover:border-border-strong hover:text-heading"
+                          >
+                            <Calendar className="size-3" aria-hidden="true" />
+                            + Booking Link
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleInsertReviewLandingPage}
+                            className="studio-pill hover:border-border-strong hover:text-heading"
+                          >
+                            <FileText className="size-3" aria-hidden="true" />
+                            + Landing Page
+                          </button>
+                          <span
+                            title={
+                              draftToneCheck.passed
+                                ? 'Tone verified: natural, direct language'
+                                : draftToneCheck.issues.join('. ')
+                            }
+                            className="studio-pill font-mono text-[11px]"
+                          >
+                            <span
+                              className="studio-pill-dot"
+                              style={{
+                                background: draftToneCheck.passed
+                                  ? 'var(--studio-green)'
+                                  : 'var(--studio-amber)',
+                              }}
+                              aria-hidden="true"
+                            />
+                            {draftToneCheck.passed ? 'Natural tone' : 'Tone tip'} · {draftWordCount}{' '}
+                            {draftWordCount === 1 ? 'word' : 'words'}
+                          </span>
+                        </div>
+                      </div>
+                      <textarea
+                        id="review-body"
+                        rows={7}
+                        value={draftBody}
+                        onChange={(e) => {
+                          setDraftBody(e.target.value);
+                          setDraftDirty(true);
+                        }}
+                        className="w-full rounded-[8px] border border-border-strong bg-surface-subtle/30 p-3.5 text-[13px] leading-relaxed text-foreground focus:border-primary focus:bg-card focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label htmlFor="review-booking" className="text-xs">
+                        Elephant Booking Link (optional)
+                      </Label>
+                      <Input
+                        id="review-booking"
+                        value={draftBooking}
+                        onChange={(e) => {
+                          setDraftBooking(e.target.value);
+                          setDraftDirty(true);
+                        }}
+                        placeholder={activeBookingUrl}
+                        className="h-8 rounded-[6px] font-mono text-xs"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {draftDirty ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={updateOutboxDraft.isPending}
+                            onClick={() => void handleSaveDraftEdits()}
+                          >
+                            Save Edits
+                          </Button>
+                        ) : null}
+                        {selectedDraft.status === 'needs_approval' ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            loading={rejectOutbox.isPending}
+                            onClick={() => void handleSkipDraft()}
+                            className="text-muted-foreground hover:text-danger"
+                          >
+                            <ThumbsDown className="size-3.5" aria-hidden="true" />
+                            Skip
+                          </Button>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {selectedDraft.status === 'needs_approval' ? (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            loading={approveOutbox.isPending}
+                            disabled={draftDirty}
+                            onClick={() => void handleApproveDraft()}
+                          >
+                            <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                            Approve Message
+                          </Button>
+                        ) : null}
+                        {selectedDraft.status === 'approved' ? (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            loading={dispatchOutbox.isPending}
+                            onClick={() => void handleSendApprovedDraft()}
+                          >
+                            <Send className="size-3.5" aria-hidden="true" />
+                            Send Now
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
-                </section>
-              ) : null}
-            </div>
+                ) : null}
+              </div>
+            </section>
           )}
 
           {/* Email Sender Health + Your Writing Style */}
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-4 lg:grid-cols-2">
             {/* Email Sender Health */}
-            <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+            <section className="studio-panel space-y-4 p-5">
               <div>
-                <h2 className="inline-flex items-center gap-2 text-base font-bold text-heading">
-                  <Mail className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                <h2 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-heading">
+                  <Mail className="size-4 text-primary" aria-hidden="true" />
                   Email Senders &amp; Health
                 </h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -1616,14 +1778,14 @@ export default function GtmOutboundPage() {
                   placeholder="you@yourcompany.com"
                   value={mbEmail}
                   onChange={(e) => setMbEmail(e.target.value)}
-                  className="h-9 text-xs sm:col-span-2"
+                  className="h-8 rounded-[6px] text-xs sm:col-span-2"
                 />
                 <Input
                   aria-label="Daily limit"
                   type="number"
                   value={mbDailyCap}
                   onChange={(e) => setMbDailyCap(e.target.value)}
-                  className="h-9 text-xs"
+                  className="h-8 rounded-[6px] text-xs"
                   placeholder="40/day"
                 />
                 <div className="flex gap-1.5">
@@ -1632,7 +1794,7 @@ export default function GtmOutboundPage() {
                     type="number"
                     value={mbHourlyCap}
                     onChange={(e) => setMbHourlyCap(e.target.value)}
-                    className="h-9 w-16 text-xs"
+                    className="h-8 w-16 rounded-[6px] text-xs"
                   />
                   <Button
                     size="sm"
@@ -1645,15 +1807,15 @@ export default function GtmOutboundPage() {
                 </div>
               </div>
 
-              <ul className="space-y-2.5">
+              <ul className="divide-y divide-divider rounded-[8px] border border-border">
                 {(mailboxes.data ?? []).map((mb) => (
                   <li
                     key={mb.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-background/60 p-3.5 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
                   >
                     <div>
                       <p className="font-semibold text-heading">{mb.email_address}</p>
-                      <p className="font-mono text-[11px] text-muted-foreground">
+                      <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
                         Today {mb.sent_today}/{mb.daily_cap} · Hour {mb.sent_this_hour}/
                         {mb.hourly_cap}
                       </p>
@@ -1671,12 +1833,12 @@ export default function GtmOutboundPage() {
               </ul>
 
               {lastDnsReport ? (
-                <div className="space-y-2 rounded-2xl border border-pousse/50 bg-pousse-soft/25 p-3.5 text-xs dark:bg-averse-mid/40">
+                <div className="space-y-2 rounded-[8px] border border-border bg-surface-subtle/60 p-3.5 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-heading">
                       Domain Health · {lastDnsReport.domain}
                     </span>
-                    <Badge tone={lastDnsReport.send_ready ? 'success' : 'warning'}>
+                    <Badge tone={lastDnsReport.send_ready ? 'success' : 'warning'} className="rounded-[5px]">
                       {lastDnsReport.score}/100
                     </Badge>
                   </div>
@@ -1699,21 +1861,27 @@ export default function GtmOutboundPage() {
             </section>
 
             {/* Your Writing Style + Business Hours */}
-            <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+            <section className="studio-panel space-y-4 p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h2 className="inline-flex items-center gap-2 text-base font-bold text-heading">
-                    <Mic className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                  <h2 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-heading">
+                    <Mic className="size-4 text-primary" aria-hidden="true" />
                     Your Writing Style &amp; Business Hours
                   </h2>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Paste 1 to 3 messages you&apos;ve written so Elephant AI sounds naturally like you.
+                    Paste 1 to 3 messages you&apos;ve written so Elephant AI sounds naturally like
+                    you.
                   </p>
                 </div>
                 {voiceProfile.data ? (
-                  <Badge tone="success" className="rounded-full text-[11px]">
+                  <span className="studio-pill">
+                    <span
+                      className="studio-pill-dot"
+                      style={{ background: 'var(--studio-green)' }}
+                      aria-hidden="true"
+                    />
                     Style Active
-                  </Badge>
+                  </span>
                 ) : null}
               </div>
 
@@ -1727,7 +1895,7 @@ export default function GtmOutboundPage() {
                     placeholder="Tony Walteur"
                     value={effectiveVoiceSenderName}
                     onChange={(e) => setVoiceSenderNameOverride(e.target.value)}
-                    className="mt-1 h-9 text-xs"
+                    className="mt-1 h-8 rounded-[6px] text-xs"
                   />
                 </div>
                 <div>
@@ -1742,7 +1910,7 @@ export default function GtmOutboundPage() {
                     placeholder={
                       'Hi Clara,\nNoticed Northwind expanding in Europe. Happy to share how Rain helps teams book warm calls faster.\nBest,\nTony'
                     }
-                    className="mt-1 w-full rounded-xl border border-input bg-background p-3 text-xs leading-relaxed text-foreground"
+                    className="mt-1 w-full rounded-[8px] border border-border-strong bg-surface-subtle/30 p-3 text-xs leading-relaxed text-foreground focus:border-primary focus:bg-card focus:outline-none"
                   />
                 </div>
                 <div className="flex justify-end">
@@ -1758,13 +1926,13 @@ export default function GtmOutboundPage() {
                 </div>
               </div>
 
-              <div className="space-y-3 border-t border-border pt-4">
+              <div className="space-y-3 border-t border-border pt-3.5">
                 <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-heading">
-                    <Clock className="size-3.5" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-heading">
+                    <Clock className="size-3.5 text-muted-foreground" aria-hidden="true" />
                     Business Hours Delivery
                   </span>
-                  <span className="font-mono text-[11px] text-muted-foreground">
+                  <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                     {String(effectiveSendWindow.start_hour).padStart(2, '0')}:00 to{' '}
                     {String(effectiveSendWindow.end_hour).padStart(2, '0')}:00
                   </span>
@@ -1786,7 +1954,7 @@ export default function GtmOutboundPage() {
                           start_hour: Math.max(0, Math.min(23, Number(e.target.value) || 0)),
                         }))
                       }
-                      className="mt-1 h-8 text-xs"
+                      className="mt-1 h-8 rounded-[6px] text-xs"
                     />
                   </div>
                   <div>
@@ -1805,7 +1973,7 @@ export default function GtmOutboundPage() {
                           end_hour: Math.max(0, Math.min(23, Number(e.target.value) || 0)),
                         }))
                       }
-                      className="mt-1 h-8 text-xs"
+                      className="mt-1 h-8 rounded-[6px] text-xs"
                     />
                   </div>
                 </div>
@@ -1834,17 +2002,17 @@ export default function GtmOutboundPage() {
           </div>
         </TabsContent>
 
-        {/* Tab 5: Content & Voice Studio */}
-        <TabsContent value="content" className="mt-5 space-y-6">
+        {/* Tab 5: Voice & Firewall Studio */}
+        <TabsContent value="content" className="mt-4 space-y-4">
           {/* Panel A: LinkedIn Content & 20-Hook Formula Studio */}
           <section
             aria-label="LinkedIn Content and Hook Studio"
-            className="space-y-5 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)"
+            className="studio-panel space-y-4 p-5"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3.5">
               <div>
-                <h2 className="inline-flex items-center gap-2 text-base font-bold text-heading">
-                  <PenLine className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                <h2 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-heading">
+                  <PenLine className="size-4 text-primary" aria-hidden="true" />
                   LinkedIn Content &amp; 20-Hook Formula Studio
                 </h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -1852,18 +2020,14 @@ export default function GtmOutboundPage() {
                   score it against your 11-metric voice fingerprint and V3 AI-tell firewall.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="studio-seg" role="group" aria-label="Filter hooks by goal">
                 {(['all', 'comments', 'reposts', 'likes', 'saves'] as const).map((goal) => (
                   <button
                     key={goal}
                     type="button"
+                    data-active={studioGoalFilter === goal ? 'true' : 'false'}
                     onClick={() => setStudioGoalFilter(goal)}
-                    className={cn(
-                      'rounded-full px-3 py-1 text-[11px] font-semibold capitalize transition-colors',
-                      studioGoalFilter === goal
-                        ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                        : 'border border-border bg-background text-muted-foreground hover:text-heading',
-                    )}
+                    className="studio-seg-btn capitalize"
                   >
                     {goal}
                   </button>
@@ -1874,18 +2038,18 @@ export default function GtmOutboundPage() {
             {/* 20 Hook Formulas Picker */}
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                   1. Choose a Hook Formula ({filteredHookCatalog.length} / {hookCatalog.length || 20})
                 </span>
                 {selectedHookFormula ? (
-                  <span className="font-mono text-[11px] text-averse dark:text-pousse">
+                  <span className="font-mono text-[11px] text-primary">
                     Active: {selectedHookFormula.id} · {selectedHookFormula.name}
                   </span>
                 ) : null}
               </div>
 
               {hookCatalogQuery.isLoading ? (
-                <div className="rounded-2xl border border-border bg-bruine/35 p-4 text-xs text-muted-foreground">
+                <div className="rounded-[8px] border border-border bg-surface-subtle/50 p-4 text-xs text-muted-foreground">
                   Loading 20 proven hook formulas...
                 </div>
               ) : filteredHookCatalog.length > 0 ? (
@@ -1899,39 +2063,24 @@ export default function GtmOutboundPage() {
                         aria-pressed={active}
                         onClick={() => setStudioFormulaId(formula.id)}
                         className={cn(
-                          'flex flex-col justify-between gap-1.5 rounded-2xl border p-3 text-left transition-colors',
+                          'flex flex-col justify-between gap-1.5 rounded-[8px] border p-3 text-left transition-colors',
                           active
-                            ? 'border-averse bg-averse text-white shadow-sm dark:border-pousse dark:bg-pousse dark:text-averse'
-                            : 'border-border bg-background/70 text-foreground hover:border-averse/50 hover:bg-bruine/45 dark:hover:bg-muted/60',
+                            ? 'border-primary bg-primary/[0.06] ring-1 ring-primary/20'
+                            : 'border-border bg-card hover:border-border-strong hover:bg-surface-subtle/50',
                         )}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={cn(
-                              'font-mono text-[11px] font-bold',
-                              active ? 'text-pousse dark:text-averse' : 'text-averse dark:text-pousse',
-                            )}
-                          >
+                          <span className="font-mono text-[11px] font-semibold text-primary">
                             {formula.id}
                           </span>
-                          <span
-                            className={cn(
-                              'rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold capitalize',
-                              active
-                                ? 'bg-white/15 text-white dark:bg-averse/15 dark:text-averse'
-                                : 'bg-bruine/80 text-averse dark:bg-muted dark:text-foreground',
-                            )}
-                          >
+                          <span className="studio-pill text-[10px] capitalize">
                             {formula.primary_goal}
                           </span>
                         </div>
-                        <p className="text-xs font-bold leading-snug">{formula.name}</p>
-                        <p
-                          className={cn(
-                            'font-mono text-[10px]',
-                            active ? 'text-white/75 dark:text-averse/75' : 'text-muted-foreground',
-                          )}
-                        >
+                        <p className="text-xs font-semibold leading-snug text-heading">
+                          {formula.name}
+                        </p>
+                        <p className="font-mono text-[10px] text-muted-foreground">
                           {formula.reference_lift}
                         </p>
                       </button>
@@ -1939,16 +2088,16 @@ export default function GtmOutboundPage() {
                   })}
                 </div>
               ) : (
-                <div className="rounded-2xl border border-dashed border-border bg-bruine/35 p-4 text-xs text-muted-foreground">
+                <div className="rounded-[8px] border border-dashed border-border bg-surface-subtle/40 p-4 text-xs text-muted-foreground">
                   Hook catalog is loading or unavailable. You can still draft with formula{' '}
-                  <span className="font-mono font-semibold">{studioFormulaId}</span>.
+                  <span className="font-mono font-semibold text-heading">{studioFormulaId}</span>.
                 </div>
               )}
 
               {selectedHookFormula ? (
-                <div className="rounded-2xl border border-border bg-bruine/45 p-3.5 text-xs dark:bg-muted/35">
+                <div className="rounded-[8px] border border-border bg-surface-subtle/50 p-3.5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-heading">
+                    <span className="font-semibold text-heading">
                       {selectedHookFormula.id}: {selectedHookFormula.name}
                     </span>
                     <span className="font-mono text-[10.5px] text-muted-foreground">
@@ -1957,7 +2106,8 @@ export default function GtmOutboundPage() {
                   </div>
                   <p className="mt-1.5 text-foreground/85">{selectedHookFormula.skeleton}</p>
                   <p className="mt-1 text-[11px] text-muted-foreground">
-                    <strong>Reach note:</strong> {selectedHookFormula.reach_note_2026}
+                    <strong className="text-heading">Reach note:</strong>{' '}
+                    {selectedHookFormula.reach_note_2026}
                   </p>
                 </div>
               ) : null}
@@ -1974,7 +2124,7 @@ export default function GtmOutboundPage() {
                   value={studioTopic}
                   onChange={(e) => setStudioTopic(e.target.value)}
                   placeholder="What concrete operational lesson are you writing about?"
-                  className="h-10 text-xs"
+                  className="h-9 rounded-[6px] text-xs"
                 />
               </div>
               <div className="space-y-1">
@@ -1986,7 +2136,7 @@ export default function GtmOutboundPage() {
                   value={studioAudience}
                   onChange={(e) => setStudioAudience(e.target.value)}
                   placeholder="Founders, CROs, RevOps"
-                  className="h-10 text-xs"
+                  className="h-9 rounded-[6px] text-xs"
                 />
               </div>
             </div>
@@ -2001,7 +2151,7 @@ export default function GtmOutboundPage() {
                 value={studioStoryReceipt}
                 onChange={(e) => setStudioStoryReceipt(e.target.value)}
                 placeholder="Paste real numbers, dates, or a concrete customer moment. Elephant refuses to invent ungrounded stats."
-                className="w-full rounded-2xl border border-input bg-background p-3 text-xs leading-relaxed text-foreground focus:border-averse focus:outline-none"
+                className="w-full rounded-[8px] border border-border-strong bg-surface-subtle/30 p-3 text-xs leading-relaxed text-foreground focus:border-primary focus:bg-card focus:outline-none"
               />
             </div>
 
@@ -2024,48 +2174,49 @@ export default function GtmOutboundPage() {
 
             {/* Draft & Judge Output */}
             {studioDraftResult ? (
-              <div className="space-y-5 border-t border-border pt-5">
+              <div className="space-y-4 border-t border-border pt-4">
                 {/* Summary Score Strip */}
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-bruine/40 p-4 dark:bg-muted/35">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-border bg-surface-subtle/50 p-3.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold',
-                        studioDraftResult.judge.passed
-                          ? 'bg-pousse text-averse'
-                          : 'bg-eclaircie-soft text-averse',
-                      )}
-                    >
-                      {studioDraftResult.judge.passed ? (
-                        <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                      ) : (
-                        <AlertTriangle className="size-3.5" aria-hidden="true" />
-                      )}
-                      Judge: {studioDraftResult.judge.action.replace(/_/g, ' ')} ({studioDraftResult.judge.score}/10)
+                    <span className="studio-pill font-mono text-[11px]">
+                      <span
+                        className="studio-pill-dot"
+                        style={{
+                          background: studioDraftResult.judge.passed
+                            ? 'var(--studio-green)'
+                            : 'var(--studio-amber)',
+                        }}
+                        aria-hidden="true"
+                      />
+                      Judge: {studioDraftResult.judge.action.replace(/_/g, ' ')} (
+                      {studioDraftResult.judge.score}/10)
                     </span>
 
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 font-mono text-xs font-semibold text-heading">
-                      <Mic className="size-3.5 text-averse dark:text-pousse" aria-hidden="true" />
+                    <span className="studio-pill font-mono text-[11px]">
+                      <Mic className="size-3 text-primary" aria-hidden="true" />
                       Voice Match: {studioDraftResult.judge.voice_match_score}/100
                     </span>
 
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs font-semibold',
-                        studioDraftResult.firewall.verdict === 'pass'
-                          ? 'bg-pousse-soft text-averse dark:bg-averse-mid dark:text-pousse'
-                          : studioDraftResult.firewall.verdict === 'warn'
-                            ? 'bg-eclaircie-soft text-averse'
-                            : 'bg-danger-soft text-danger',
-                      )}
-                    >
-                      <ShieldCheck className="size-3.5" aria-hidden="true" />
-                      V3 Firewall: {studioDraftResult.firewall.verdict.toUpperCase()} ({studioDraftResult.firewall.score}/100)
+                    <span className="studio-pill font-mono text-[11px]">
+                      <span
+                        className="studio-pill-dot"
+                        style={{
+                          background:
+                            studioDraftResult.firewall.verdict === 'pass'
+                              ? 'var(--studio-green)'
+                              : studioDraftResult.firewall.verdict === 'warn'
+                                ? 'var(--studio-amber)'
+                                : 'var(--studio-red)',
+                        }}
+                        aria-hidden="true"
+                      />
+                      V3 Firewall: {studioDraftResult.firewall.verdict.toUpperCase()} (
+                      {studioDraftResult.firewall.score}/100)
                     </span>
 
-                    <span className="rounded-full bg-card px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
-                      Hook overlap: {Math.round(studioDraftResult.hook_diversity.max_overlap * 100)}% max (
-                      {studioDraftResult.hook_diversity.distinct ? 'Diverse' : 'Similar'})
+                    <span className="studio-pill font-mono text-[10.5px]">
+                      Overlap: {Math.round(studioDraftResult.hook_diversity.max_overlap * 100)}% max
+                      ({studioDraftResult.hook_diversity.distinct ? 'Diverse' : 'Similar'})
                     </span>
                   </div>
 
@@ -2084,23 +2235,23 @@ export default function GtmOutboundPage() {
 
                 {/* 3 Jaccard-Verified Hook Options */}
                 <div className="space-y-2">
-                  <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                  <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                     3 Jaccard-Verified Hook Options
                   </p>
                   <div className="grid gap-2.5 md:grid-cols-3">
                     {studioDraftResult.hooks.map((hook) => (
                       <div
                         key={hook.id}
-                        className="flex flex-col justify-between gap-2.5 rounded-2xl border border-border bg-background/70 p-3.5"
+                        className="flex flex-col justify-between gap-2.5 rounded-[8px] border border-border bg-surface-subtle/35 p-3.5"
                       >
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-[10.5px] font-bold text-averse dark:text-pousse">
+                            <span className="font-mono text-[10.5px] font-semibold text-primary">
                               {hook.formula_id} · {hook.formula_name}
                             </span>
-                            <Badge tone="neutral" className="rounded-full text-[10px] capitalize">
+                            <span className="studio-pill text-[10px] capitalize">
                               {hook.primary_goal}
-                            </Badge>
+                            </span>
                           </div>
                           <p className="text-xs leading-relaxed text-heading">{hook.text}</p>
                         </div>
@@ -2114,7 +2265,7 @@ export default function GtmOutboundPage() {
                             });
                             toast.success({ title: `Applied ${hook.formula_id} hook to draft` });
                           }}
-                          className="self-start rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-semibold text-heading transition-colors hover:border-averse hover:bg-pousse-soft hover:text-averse"
+                          className="studio-pill self-start hover:border-border-strong hover:text-heading"
                         >
                           Use This Hook
                         </button>
@@ -2124,13 +2275,13 @@ export default function GtmOutboundPage() {
                 </div>
 
                 {/* Full Post Editor + 11-Metric Voice & Judge Breakdown */}
-                <div className="grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+                <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <Label htmlFor="studio-post-output" className="mb-0 text-xs">
                         Full LinkedIn Post Draft
                       </Label>
-                      <span className="font-mono text-[11px] text-muted-foreground">
+                      <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                         {countWords(studioEditablePost)} words · {studioEditablePost.length} chars
                       </span>
                     </div>
@@ -2139,14 +2290,14 @@ export default function GtmOutboundPage() {
                       rows={12}
                       value={studioEditablePost}
                       onChange={(e) => setStudioEditablePost(e.target.value)}
-                      className="w-full rounded-2xl border border-input bg-background p-4 text-sm leading-relaxed text-foreground focus:border-averse focus:outline-none"
+                      className="w-full rounded-[8px] border border-border-strong bg-surface-subtle/30 p-3.5 text-[13px] leading-relaxed text-foreground focus:border-primary focus:bg-card focus:outline-none"
                     />
                   </div>
 
-                  <div className="space-y-4">
+                  <div className="space-y-3.5">
                     {/* 5 Voice Axes */}
-                    <div className="rounded-2xl border border-border bg-background/60 p-4">
-                      <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    <div className="rounded-[8px] border border-border bg-surface-subtle/40 p-3.5">
+                      <p className="font-mono text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
                         Voice Rubric Axes (1 to 5)
                       </p>
                       <div className="mt-2.5 grid grid-cols-5 gap-2 text-center">
@@ -2161,9 +2312,11 @@ export default function GtmOutboundPage() {
                         ).map(([label, val]) => (
                           <div
                             key={label}
-                            className="rounded-xl border border-border bg-card px-2 py-2"
+                            className="rounded-[6px] border border-border bg-card px-2 py-2"
                           >
-                            <p className="font-mono text-sm font-bold text-heading">{val}/5</p>
+                            <p className="font-mono text-sm font-semibold tabular-nums text-heading">
+                              {val}/5
+                            </p>
                             <p className="text-[10px] text-muted-foreground">{label}</p>
                           </div>
                         ))}
@@ -2171,9 +2324,9 @@ export default function GtmOutboundPage() {
                     </div>
 
                     {/* 11-Metric Voice Fingerprint */}
-                    <div className="rounded-2xl border border-border bg-background/60 p-4">
+                    <div className="rounded-[8px] border border-border bg-surface-subtle/40 p-3.5">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                        <p className="font-mono text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
                           11-Metric Voice Fingerprint
                         </p>
                         <span className="font-mono text-[10px] text-muted-foreground">
@@ -2189,9 +2342,9 @@ export default function GtmOutboundPage() {
                             <div
                               key={item.key}
                               className={cn(
-                                'flex items-center justify-between rounded-lg border px-2.5 py-1.5',
+                                'flex items-center justify-between rounded-[6px] border px-2.5 py-1.5',
                                 flagged
-                                  ? 'border-eclaircie bg-eclaircie-soft/40 text-averse'
+                                  ? 'border-warning-text/30 bg-warning-soft/60 text-warning-text'
                                   : 'border-border bg-card text-foreground',
                               )}
                             >
@@ -2207,8 +2360,8 @@ export default function GtmOutboundPage() {
 
                     {/* Judge Issues / Top Fixes */}
                     {studioDraftResult.judge.issues.length > 0 ? (
-                      <div className="rounded-2xl border border-border bg-eclaircie-soft/35 p-4 text-xs">
-                        <p className="font-bold text-heading">
+                      <div className="rounded-[8px] border border-warning-text/30 bg-warning-soft/50 p-3.5 text-xs">
+                        <p className="font-semibold text-warning-text">
                           Server-Enforced Judge Findings ({studioDraftResult.judge.issues.length})
                         </p>
                         <ul className="mt-2 space-y-1.5">
@@ -2223,9 +2376,9 @@ export default function GtmOutboundPage() {
                         </ul>
                       </div>
                     ) : (
-                      <div className="flex items-center gap-2 rounded-2xl border border-pousse/50 bg-pousse-soft/35 p-3.5 text-xs font-semibold text-averse">
+                      <div className="flex items-center gap-2 rounded-[8px] border border-success-text/25 bg-success-soft/60 p-3 text-xs font-medium text-success-text">
                         <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-                        <span>Zero AI tells, zero em dashes, zero ungrounded claims detected.</span>
+                        <span>Zero AI tells, zero long dashes, zero ungrounded claims detected.</span>
                       </div>
                     )}
                   </div>
@@ -2237,16 +2390,17 @@ export default function GtmOutboundPage() {
           {/* Panel B: Recipient Send-Window & Outbound Firewall Tester */}
           <section
             aria-label="Recipient Send-Window and Outbound Firewall Tester"
-            className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)"
+            className="studio-panel space-y-4 p-5"
           >
             <div>
-              <h2 className="inline-flex items-center gap-2 text-base font-bold text-heading">
-                <Globe className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+              <h2 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-heading">
+                <Globe className="size-4 text-primary" aria-hidden="true" />
                 Recipient Send-Window &amp; Outbound Firewall Tester
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Infer recipient IANA timezone and office-hours window from city or domain, and scan
-                drafts for V3 AI tells, alien links, phone leaks, DNC rules, and 12-word prompt leaks.
+                drafts for V3 AI tells, alien links, phone leaks, DNC rules, and 12-word prompt
+                leaks.
               </p>
             </div>
 
@@ -2260,7 +2414,7 @@ export default function GtmOutboundPage() {
                   value={testerCity}
                   onChange={(e) => setTesterCity(e.target.value)}
                   placeholder="Paris, France or Austin, TX"
-                  className="h-9 text-xs"
+                  className="h-8 rounded-[6px] text-xs"
                 />
               </div>
               <div className="space-y-1">
@@ -2272,7 +2426,7 @@ export default function GtmOutboundPage() {
                   value={testerDomain}
                   onChange={(e) => setTesterDomain(e.target.value)}
                   placeholder="clara@northwind.se or payhawk.co.uk"
-                  className="h-9 text-xs"
+                  className="h-8 rounded-[6px] text-xs"
                 />
               </div>
               <div className="space-y-1">
@@ -2284,7 +2438,7 @@ export default function GtmOutboundPage() {
                   value={testerSubject}
                   onChange={(e) => setTesterSubject(e.target.value)}
                   placeholder="Quick question on Q3 expansion"
-                  className="h-9 text-xs"
+                  className="h-8 rounded-[6px] text-xs"
                 />
               </div>
             </div>
@@ -2299,7 +2453,7 @@ export default function GtmOutboundPage() {
                 value={testerDraft}
                 onChange={(e) => setTesterDraft(e.target.value)}
                 placeholder="Paste any cold email or LinkedIn DM to test V3 AI-tell density and anti-injection safety..."
-                className="w-full rounded-2xl border border-input bg-background p-3.5 text-xs leading-relaxed text-foreground focus:border-averse focus:outline-none"
+                className="w-full rounded-[8px] border border-border-strong bg-surface-subtle/30 p-3 text-xs leading-relaxed text-foreground focus:border-primary focus:bg-card focus:outline-none"
               />
             </div>
 
@@ -2319,26 +2473,30 @@ export default function GtmOutboundPage() {
             {testerResult ? (
               <div className="grid gap-4 border-t border-border pt-4 lg:grid-cols-2">
                 {/* Recipient Office-Hours Result Card */}
-                <div className="space-y-3 rounded-2xl border border-border bg-bruine/40 p-4 dark:bg-muted/35">
+                <div className="space-y-3 rounded-[8px] border border-border bg-surface-subtle/45 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-heading">
-                      <Clock className="size-3.5 text-averse dark:text-pousse" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-heading">
+                      <Clock className="size-3.5 text-primary" aria-hidden="true" />
                       Recipient Local Office Hours
                     </span>
-                    <span
-                      className={cn(
-                        'rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-bold',
-                        testerResult.send_window.in_window
-                          ? 'bg-pousse text-averse'
-                          : 'bg-eclaircie-soft text-averse',
-                      )}
-                    >
-                      {testerResult.send_window.in_window ? 'In Office Hours' : 'Queued for Next Window'}
+                    <span className="studio-pill font-mono text-[10.5px]">
+                      <span
+                        className="studio-pill-dot"
+                        style={{
+                          background: testerResult.send_window.in_window
+                            ? 'var(--studio-green)'
+                            : 'var(--studio-amber)',
+                        }}
+                        aria-hidden="true"
+                      />
+                      {testerResult.send_window.in_window
+                        ? 'In Office Hours'
+                        : 'Queued for Next Window'}
                     </span>
                   </div>
 
                   <dl className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="rounded-xl border border-border bg-card p-2.5">
+                    <div className="rounded-[6px] border border-border bg-card p-2.5">
                       <dt className="font-mono text-[10px] uppercase text-muted-foreground">
                         Timezone
                       </dt>
@@ -2346,28 +2504,29 @@ export default function GtmOutboundPage() {
                         {testerResult.send_window.timezone}
                       </dd>
                     </div>
-                    <div className="rounded-xl border border-border bg-card p-2.5">
+                    <div className="rounded-[6px] border border-border bg-card p-2.5">
                       <dt className="font-mono text-[10px] uppercase text-muted-foreground">
                         Local Time
                       </dt>
-                      <dd className="mt-0.5 font-mono font-semibold text-heading tabular-nums">
+                      <dd className="mt-0.5 font-mono font-semibold tabular-nums text-heading">
                         {testerResult.send_window.local_time}
                       </dd>
                     </div>
-                    <div className="rounded-xl border border-border bg-card p-2.5">
+                    <div className="rounded-[6px] border border-border bg-card p-2.5">
                       <dt className="font-mono text-[10px] uppercase text-muted-foreground">
                         Next Safe UTC Send
                       </dt>
-                      <dd className="mt-0.5 truncate font-mono text-[11px] font-semibold text-heading tabular-nums">
+                      <dd className="mt-0.5 truncate font-mono text-[11px] font-semibold tabular-nums text-heading">
                         {testerResult.send_window.next_send_at_utc}
                       </dd>
                     </div>
-                    <div className="rounded-xl border border-border bg-card p-2.5">
+                    <div className="rounded-[6px] border border-border bg-card p-2.5">
                       <dt className="font-mono text-[10px] uppercase text-muted-foreground">
                         Window / Confidence
                       </dt>
                       <dd className="mt-0.5 font-mono text-[11px] font-semibold text-heading">
-                        {testerResult.send_window.window_hours} ({testerResult.send_window.confidence})
+                        {testerResult.send_window.window_hours} ({testerResult.send_window.confidence}
+                        )
                       </dd>
                     </div>
                   </dl>
@@ -2377,46 +2536,49 @@ export default function GtmOutboundPage() {
                 </div>
 
                 {/* Firewall Safety Verdict Card */}
-                <div className="space-y-3 rounded-2xl border border-border bg-bruine/40 p-4 dark:bg-muted/35">
+                <div className="space-y-3 rounded-[8px] border border-border bg-surface-subtle/45 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-heading">
-                      <ShieldCheck className="size-3.5 text-averse dark:text-pousse" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-heading">
+                      <ShieldCheck className="size-3.5 text-primary" aria-hidden="true" />
                       V3 Outbound Firewall Safety
                     </span>
-                    <span
-                      className={cn(
-                        'rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-bold uppercase',
-                        testerResult.firewall.verdict === 'pass'
-                          ? 'bg-pousse text-averse'
-                          : testerResult.firewall.verdict === 'warn'
-                            ? 'bg-eclaircie-soft text-averse'
-                            : 'bg-danger-soft text-danger',
-                      )}
-                    >
+                    <span className="studio-pill font-mono text-[10.5px] uppercase">
+                      <span
+                        className="studio-pill-dot"
+                        style={{
+                          background:
+                            testerResult.firewall.verdict === 'pass'
+                              ? 'var(--studio-green)'
+                              : testerResult.firewall.verdict === 'warn'
+                                ? 'var(--studio-amber)'
+                                : 'var(--studio-red)',
+                        }}
+                        aria-hidden="true"
+                      />
                       {testerResult.firewall.verdict} · {testerResult.firewall.score}/100
                     </span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="rounded-xl border border-border bg-card p-2.5">
+                    <div className="rounded-[6px] border border-border bg-card p-2.5">
                       <span className="text-muted-foreground">AI Tells Flagged:</span>{' '}
-                      <strong className="font-mono text-heading">
+                      <strong className="font-mono tabular-nums text-heading">
                         {testerResult.firewall.ai_tells.length}
                       </strong>
                     </div>
-                    <div className="rounded-xl border border-border bg-card p-2.5">
+                    <div className="rounded-[6px] border border-border bg-card p-2.5">
                       <span className="text-muted-foreground">Security Blocks:</span>{' '}
-                      <strong className="font-mono text-heading">
+                      <strong className="font-mono tabular-nums text-heading">
                         {testerResult.firewall.security_blocks.length}
                       </strong>
                     </div>
-                    <div className="rounded-xl border border-border bg-card p-2.5">
+                    <div className="rounded-[6px] border border-border bg-card p-2.5">
                       <span className="text-muted-foreground">DNC Match:</span>{' '}
                       <strong className="font-mono text-heading">
                         {testerResult.firewall.dnc_match ?? 'Clear'}
                       </strong>
                     </div>
-                    <div className="rounded-xl border border-border bg-card p-2.5">
+                    <div className="rounded-[6px] border border-border bg-card p-2.5">
                       <span className="text-muted-foreground">Prompt Leak (12w):</span>{' '}
                       <strong className="font-mono text-heading">
                         {testerResult.firewall.prompt_leak_detected ? 'Blocked' : 'Clear'}
@@ -2436,13 +2598,13 @@ export default function GtmOutboundPage() {
                           <li
                             key={`${finding.code}_${idx}`}
                             className={cn(
-                              'rounded-xl border p-2.5',
+                              'rounded-[6px] border p-2.5',
                               finding.severity === 'severe'
-                                ? 'border-danger/40 bg-danger-soft/30 text-heading'
-                                : 'border-eclaircie/50 bg-eclaircie-soft/30 text-heading',
+                                ? 'border-danger/35 bg-danger-soft/45 text-heading'
+                                : 'border-warning-text/30 bg-warning-soft/50 text-heading',
                             )}
                           >
-                            <span className="font-mono font-bold uppercase">
+                            <span className="font-mono font-semibold uppercase">
                               [{finding.severity}] {finding.code}
                             </span>
                             : {finding.detail}
@@ -2450,9 +2612,12 @@ export default function GtmOutboundPage() {
                         ))}
                     </ul>
                   ) : (
-                    <div className="flex items-center gap-2 rounded-xl border border-pousse/50 bg-pousse-soft/40 p-3 text-xs font-semibold text-averse">
+                    <div className="flex items-center gap-2 rounded-[6px] border border-success-text/25 bg-success-soft/60 p-3 text-xs font-medium text-success-text">
                       <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-                      <span>All V3 AI-tell, link exfiltration, phone, DNC, and prompt-leak checks passed.</span>
+                      <span>
+                        All V3 AI-tell, link exfiltration, phone, DNC, and prompt-leak checks
+                        passed.
+                      </span>
                     </div>
                   )}
                 </div>

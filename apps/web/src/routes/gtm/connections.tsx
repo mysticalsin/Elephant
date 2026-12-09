@@ -4,12 +4,12 @@ import type {
   SchedulingPoolRecord,
 } from '@vision/gtm-contract';
 import {
+  Activity,
   Bot,
   Briefcase,
   Calendar,
   CalendarCheck2,
   Check,
-  CheckCircle2,
   Copy,
   Download,
   ExternalLink,
@@ -19,6 +19,7 @@ import {
   MessageSquare,
   Plug,
   Plus,
+  Radar,
   RefreshCw,
   Server,
   ShieldCheck,
@@ -33,7 +34,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { PageHeader } from '@/components/shell/PageHeader';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -344,6 +344,11 @@ export default function GtmConnectionsPage() {
     return map;
   }, [connectionList]);
 
+  const activeConnectionCount = useMemo(
+    () => connectionList.filter((c) => isConnectionActive(c.status)).length,
+    [connectionList],
+  );
+
   const emailConnectedCount =
     (connectedProviders.get('google_workspace') ?? 0) +
     (connectedProviders.get('microsoft_365') ?? 0) +
@@ -568,22 +573,96 @@ export default function GtmConnectionsPage() {
     },
   ];
 
+  const activeMcpKeysCount = mcpKeyList.filter((k) => !k.revoked_at).length;
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       <PageHeader
         title="Integrations & Channels"
-        description="Connect your LinkedIn browser sync, email accounts, booking links, and Elephant AI in a few clicks."
+        description="Connect LinkedIn browser sync, domain mailboxes, round-robin booking pools, and scoped workspace API bridges."
       />
 
       <GtmCoreStatusBanner errors={[connections.error, pools.error, bookings.error]} />
 
-      {/* Quick Connect Cards */}
-      <section aria-label="Quick Connect" className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      {/* Connected 4-Column Hairline Stat Strip */}
+      <section aria-label="Integrations summary" className="studio-stats">
+        <article className="studio-stat">
+          <p className="studio-stat-k">
+            <Plug className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Connected Bridges</span>
+          </p>
+          <p className="studio-stat-v">{activeConnectionCount}</p>
+          <p className="studio-stat-d">
+            {connectedProviders.size} of {INTEGRATION_HUB_ITEMS.length} providers active
+          </p>
+        </article>
+
+        <article className="studio-stat">
+          <p className="studio-stat-k">
+            <Webhook className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Active Webhooks</span>
+          </p>
+          <p className="studio-stat-v">{webhookEndpoints.length}</p>
+          <p className="studio-stat-d">
+            {poolList.length} booking {poolList.length === 1 ? 'pool' : 'pools'} ·{' '}
+            {bookingList.length} synced
+          </p>
+        </article>
+
+        <article className="studio-stat">
+          <div className="flex items-center justify-between gap-2">
+            <p className="studio-stat-k">
+              <Activity className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>LinkedIn Health</span>
+            </p>
+            <span className="studio-pill">
+              <span
+                className={cn(
+                  'studio-pill-dot',
+                  linkedinConnected
+                    ? 'bg-[var(--studio-green)]'
+                    : linkedinWaiting
+                      ? 'bg-[var(--studio-amber)]'
+                      : 'bg-[var(--studio-gray)]',
+                )}
+                aria-hidden="true"
+              />
+              {linkedinConnected ? 'Live' : linkedinWaiting ? 'Pairing' : 'Standby'}
+            </span>
+          </div>
+          <p className="studio-stat-v">
+            {linkedinConnected ? 'Connected' : linkedinWaiting ? 'Waiting' : 'Standby'}
+          </p>
+          <p className="studio-stat-d truncate">
+            {linkedinConnected && linkedinAccountName
+              ? `Synced as ${linkedinAccountName}`
+              : 'Chrome browser sync or Partner API'}
+          </p>
+        </article>
+
+        <article className="studio-stat">
+          <div className="flex items-center justify-between gap-2">
+            <p className="studio-stat-k">
+              <Radar className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>Live Web Intel</span>
+            </p>
+            <span className="studio-pill">
+              <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
+              Ready
+            </span>
+          </div>
+          <p className="studio-stat-v">{activeMcpKeysCount > 0 ? `${activeMcpKeysCount} keys` : 'Built-in'}</p>
+          <p className="studio-stat-d">Cloud AI, web search &amp; MCP bridges ready</p>
+        </article>
+      </section>
+
+      {/* Quick Connect Hairline Cards */}
+      <section aria-label="Quick Connect" className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {/* Card 1: LinkedIn Browser Sync */}
-        <article className="flex flex-col justify-between gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+        <article className="flex flex-col justify-between gap-3.5 rounded-[10px] border border-border bg-card p-4">
           <div className="space-y-2.5">
             <div className="flex items-start justify-between gap-2">
-              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-2xl bg-averse text-pousse">
+              <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] border border-border bg-surface-subtle text-heading">
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
@@ -591,7 +670,7 @@ export default function GtmConnectionsPage() {
                   strokeWidth={2}
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  className="size-5"
+                  className="size-4"
                   aria-hidden="true"
                 >
                   <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
@@ -599,39 +678,42 @@ export default function GtmConnectionsPage() {
                   <circle cx="4" cy="4" r="2" />
                 </svg>
               </span>
-              <Badge
-                tone={linkedinConnected ? 'success' : linkedinWaiting ? 'warning' : 'neutral'}
-                className="rounded-[6px] font-mono text-[0.65rem]"
-              >
-                {linkedinConnected ? (
-                  <>
-                    <CheckCircle2 className="size-3" aria-hidden="true" />
-                    Connected
-                  </>
-                ) : linkedinWaiting ? (
-                  'Waiting for Chrome'
-                ) : (
-                  'Not Connected'
-                )}
-              </Badge>
+              <span className="studio-pill">
+                <span
+                  className={cn(
+                    'studio-pill-dot',
+                    linkedinConnected
+                      ? 'bg-[var(--studio-green)]'
+                      : linkedinWaiting
+                        ? 'bg-[var(--studio-amber)]'
+                        : 'bg-[var(--studio-gray)]',
+                  )}
+                  aria-hidden="true"
+                />
+                {linkedinConnected
+                  ? 'Connected'
+                  : linkedinWaiting
+                    ? 'Waiting for Chrome'
+                    : 'Not Connected'}
+              </span>
             </div>
             <div>
-              <h2 className="text-base font-semibold text-heading">LinkedIn Browser Sync</h2>
+              <h2 className="text-[13.5px] font-semibold text-heading">LinkedIn Browser Sync</h2>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 {linkedinConnected && linkedinAccountName
-                  ? `Synced with ${linkedinAccountName}. Messages and connection invites run safely from Chrome.`
+                  ? `Synced with ${linkedinAccountName}. Invites and replies run safely from Chrome.`
                   : 'Pair your Chrome extension to sync LinkedIn conversations, invites, and DMs.'}
               </p>
             </div>
           </div>
-          <div className="flex flex-col gap-2 border-t border-border pt-3">
-            <Button size="sm" variant="primary" className="w-full px-3 text-xs" asChild>
+          <div className="flex flex-col gap-1.5 border-t border-divider pt-3">
+            <Button size="sm" variant="primary" className="w-full" asChild>
               <Link to="/gtm/outbound?tab=setup">
                 <KeyRound className="size-3.5 shrink-0" aria-hidden="true" />
                 Setup &amp; Connect Token
               </Link>
             </Button>
-            <Button size="sm" variant="secondary" className="w-full px-3 text-xs" asChild>
+            <Button size="sm" variant="secondary" className="w-full" asChild>
               <a
                 href="/api/v2/gtm/linkedin/extension/download"
                 download="elephant-linkedin-sync-extension.zip"
@@ -644,31 +726,31 @@ export default function GtmConnectionsPage() {
         </article>
 
         {/* Card 2: Booking Links (Elephant Scheduling) */}
-        <article className="flex flex-col justify-between gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+        <article className="flex flex-col justify-between gap-3.5 rounded-[10px] border border-border bg-card p-4">
           <div className="space-y-2.5">
             <div className="flex items-start justify-between gap-2">
-              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-2xl bg-pousse text-averse">
-                <Calendar className="size-5" aria-hidden="true" />
+              <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] border border-border bg-surface-subtle text-heading">
+                <Calendar className="size-4" aria-hidden="true" />
               </span>
-              <Badge tone="success" className="rounded-[6px] font-mono text-[0.65rem]">
-                <CheckCircle2 className="size-3" aria-hidden="true" />
+              <span className="studio-pill">
+                <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
                 Live
-              </Badge>
+              </span>
             </div>
             <div>
-              <h2 className="text-base font-semibold text-heading">
+              <h2 className="text-[13.5px] font-semibold text-heading">
                 Booking Links (Elephant Scheduling)
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 Share your public booking page so buyers pick a slot and sync straight to your
                 pipeline.
               </p>
-              <code className="mt-2 block truncate rounded-lg bg-muted px-2.5 py-1.5 font-mono text-[0.7rem] text-heading">
+              <code className="mt-2 block truncate rounded-[6px] border border-border bg-surface-subtle px-2 py-1 font-mono text-[11px] text-heading">
                 {quickBookingPath}
               </code>
             </div>
           </div>
-          <div className="flex items-center gap-2 border-t border-border pt-3">
+          <div className="flex items-center gap-1.5 border-t border-divider pt-3">
             <Button
               size="sm"
               variant="secondary"
@@ -694,40 +776,39 @@ export default function GtmConnectionsPage() {
         </article>
 
         {/* Card 3: Email & Calendar */}
-        <article className="flex flex-col justify-between gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+        <article className="flex flex-col justify-between gap-3.5 rounded-[10px] border border-border bg-card p-4">
           <div className="space-y-2.5">
             <div className="flex items-start justify-between gap-2">
-              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-2xl border border-border bg-background text-heading">
-                <Mail className="size-5" aria-hidden="true" />
+              <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] border border-border bg-surface-subtle text-heading">
+                <Mail className="size-4" aria-hidden="true" />
               </span>
-              <Badge
-                tone={emailConnectedCount > 0 ? 'success' : 'neutral'}
-                className="rounded-[6px] font-mono text-[0.65rem]"
-              >
-                {emailConnectedCount > 0 ? (
-                  <>
-                    <CheckCircle2 className="size-3" aria-hidden="true" />
-                    {emailConnectedCount} Connected
-                  </>
-                ) : (
-                  'Not Connected'
-                )}
-              </Badge>
+              <span className="studio-pill">
+                <span
+                  className={cn(
+                    'studio-pill-dot',
+                    emailConnectedCount > 0
+                      ? 'bg-[var(--studio-green)]'
+                      : 'bg-[var(--studio-gray)]',
+                  )}
+                  aria-hidden="true"
+                />
+                {emailConnectedCount > 0 ? `${emailConnectedCount} Connected` : 'Not Connected'}
+              </span>
             </div>
             <div>
-              <h2 className="text-base font-semibold text-heading">Email &amp; Calendar</h2>
+              <h2 className="text-[13.5px] font-semibold text-heading">Email &amp; Calendar</h2>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 Send outreach from your domain mailbox and sync meetings with Google, Microsoft, or
                 SMTP.
               </p>
             </div>
           </div>
-          <div className="space-y-2 border-t border-border pt-3">
+          <div className="space-y-1.5 border-t border-divider pt-3">
             <div className="flex flex-wrap gap-1.5">
               <Button
                 size="sm"
                 variant="secondary"
-                className="h-7 flex-1 px-2 text-xs"
+                className="flex-1 px-2"
                 onClick={() => handleQuickSelectProvider('google_workspace')}
               >
                 Google
@@ -735,7 +816,7 @@ export default function GtmConnectionsPage() {
               <Button
                 size="sm"
                 variant="secondary"
-                className="h-7 flex-1 px-2 text-xs"
+                className="flex-1 px-2"
                 onClick={() => handleQuickSelectProvider('microsoft_365')}
               >
                 Microsoft
@@ -743,7 +824,7 @@ export default function GtmConnectionsPage() {
               <Button
                 size="sm"
                 variant="secondary"
-                className="h-7 flex-1 px-2 text-xs"
+                className="flex-1 px-2"
                 onClick={() => handleQuickSelectProvider('smtp_imap')}
               >
                 SMTP
@@ -762,26 +843,26 @@ export default function GtmConnectionsPage() {
         </article>
 
         {/* Card 4: Elephant AI */}
-        <article className="flex flex-col justify-between gap-4 rounded-3xl border border-averse/20 bg-card p-5 shadow-(--shadow-card)">
+        <article className="flex flex-col justify-between gap-3.5 rounded-[10px] border border-border bg-card p-4">
           <div className="space-y-2.5">
             <div className="flex items-start justify-between gap-2">
-              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-2xl bg-averse text-pousse">
-                <Sparkles className="size-5" aria-hidden="true" />
+              <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] border border-border bg-surface-subtle text-heading">
+                <Sparkles className="size-4" aria-hidden="true" />
               </span>
-              <Badge tone="success" className="rounded-[6px] font-mono text-[0.65rem]">
-                <CheckCircle2 className="size-3" aria-hidden="true" />
+              <span className="studio-pill">
+                <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
                 Ready
-              </Badge>
+              </span>
             </div>
             <div>
-              <h2 className="text-base font-semibold text-heading">Elephant AI</h2>
+              <h2 className="text-[13.5px] font-semibold text-heading">Elephant AI</h2>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 Built-in cloud AI powers outreach drafts, landing pages, contract edits, and Copilot
-                chat automatically with zero setup.
+                chat with zero setup.
               </p>
             </div>
           </div>
-          <div className="border-t border-border pt-3">
+          <div className="border-t border-divider pt-3">
             <Button size="sm" variant="primary" className="w-full" asChild>
               <Link to="/gtm/agent">
                 <Sparkles className="size-3.5" aria-hidden="true" />
@@ -793,38 +874,39 @@ export default function GtmConnectionsPage() {
       </section>
 
       <Tabs value={activeTab} onValueChange={handleTabChange}>
-        <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
+        <TabsList className="studio-seg flex h-auto w-full flex-wrap gap-0.5 p-0.5 sm:w-fit">
           <TabsTrigger value="channels">
-            <Plug className="mr-1.5 size-4" aria-hidden="true" />
+            <Plug className="mr-1.5 size-3.5" aria-hidden="true" />
             Channels &amp; Accounts ({connectionList.length})
           </TabsTrigger>
           <TabsTrigger value="scheduling">
-            <Calendar className="mr-1.5 size-4" aria-hidden="true" />
+            <Calendar className="mr-1.5 size-3.5" aria-hidden="true" />
             Booking Pools ({poolList.length})
           </TabsTrigger>
           <TabsTrigger value="api">
-            <Webhook className="mr-1.5 size-4" aria-hidden="true" />
+            <Webhook className="mr-1.5 size-3.5" aria-hidden="true" />
             API Keys &amp; Self-Hosted CLI
           </TabsTrigger>
         </TabsList>
 
         {/* Tab 1: Channels & Accounts */}
-        <TabsContent value="channels" className="space-y-6">
+        <TabsContent value="channels" className="space-y-5">
           {/* Channel Directory Grid */}
-          <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <section className="studio-panel">
+            <div className="studio-panel-h justify-between border-b border-divider">
               <div>
-                <h2 className="text-lg font-semibold text-heading">Available Channels</h2>
-                <p className="text-xs text-muted-foreground">
-                  Choose any channel below to pre-fill recommended settings and connect it.
+                <h2>Available Channels</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Select a channel to pre-fill recommended scopes and connect credentials.
                 </p>
               </div>
-              <Badge tone="success" className="rounded-[6px] font-mono">
+              <span className="studio-pill font-mono text-[11px]">
+                <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
                 {connectedProviders.size} / {INTEGRATION_HUB_ITEMS.length} Connected
-              </Badge>
+              </span>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-2.5 p-3.5 sm:grid-cols-2 lg:grid-cols-3">
               {INTEGRATION_HUB_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const activeCount = connectedProviders.get(item.id) ?? 0;
@@ -836,130 +918,138 @@ export default function GtmConnectionsPage() {
                     type="button"
                     onClick={() => handleSelectHubPreset(item)}
                     className={cn(
-                      'flex items-start justify-between gap-3 rounded-2xl border p-4 text-left transition-all',
+                      'flex items-start justify-between gap-3 rounded-[10px] border p-3.5 text-left transition-colors',
                       isSelected
-                        ? 'border-averse bg-accent/60 ring-2 ring-pousse dark:border-pousse'
-                        : 'border-border bg-card hover:border-primary/40 hover:bg-accent/25',
+                        ? 'border-primary bg-surface-subtle'
+                        : 'border-border bg-card hover:border-border-strong hover:bg-surface-subtle/60',
                     )}
                   >
-                    <div className="flex min-w-0 items-start gap-3">
+                    <div className="flex min-w-0 items-start gap-2.5">
                       <span
                         className={cn(
-                          'inline-flex size-9 shrink-0 items-center justify-center rounded-xl border',
+                          'inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] border',
                           isConnected
-                            ? 'border-averse/15 bg-pousse text-averse'
-                            : 'border-border bg-background text-heading',
+                            ? 'border-primary/25 bg-success-soft text-success-text'
+                            : 'border-border bg-surface-subtle text-heading',
                         )}
                       >
                         <Icon className="size-4" aria-hidden="true" />
                       </span>
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-heading">{item.title}</p>
+                        <p className="text-[13px] font-semibold text-heading">{item.title}</p>
                         <p className="mt-0.5 text-xs text-muted-foreground">{item.subtitle}</p>
                       </div>
                     </div>
-                    <Badge
-                      tone={isConnected ? 'success' : 'neutral'}
-                      className="shrink-0 rounded-[6px] font-mono text-[0.65rem]"
-                    >
-                      {isConnected ? (
-                        <>
-                          <CheckCircle2 className="size-3" aria-hidden="true" />
-                          Connected
-                        </>
-                      ) : (
-                        'Not Connected'
-                      )}
-                    </Badge>
+                    <span className="studio-pill shrink-0">
+                      <span
+                        className={cn(
+                          'studio-pill-dot',
+                          isConnected ? 'bg-[var(--studio-green)]' : 'bg-[var(--studio-gray)]',
+                        )}
+                        aria-hidden="true"
+                      />
+                      {isConnected ? 'Connected' : 'Not Connected'}
+                    </span>
                   </button>
                 );
               })}
             </div>
           </section>
 
-          <section
-            ref={connectFormRef}
-            className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-heading">Connect a Channel</h2>
-              <Badge tone="success" className="rounded-[6px] font-mono">
-                <KeyRound aria-hidden="true" />
+          {/* Compact Configuration Form */}
+          <section ref={connectFormRef} className="studio-panel">
+            <div className="studio-panel-h justify-between border-b border-divider">
+              <h2>Connect a Channel</h2>
+              <span className="studio-pill font-mono text-[11px]">
+                <KeyRound className="size-3 text-muted-foreground" aria-hidden="true" />
                 KMS Encrypted · Write-Only Secrets
-              </Badge>
+              </span>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
-              <div className="min-w-0">
-                <Label htmlFor="conn-provider">Provider</Label>
-                <select
-                  id="conn-provider"
-                  value={provider}
-                  onChange={(e) => handleProviderDropdownChange(e.target.value)}
-                  className="h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 text-sm"
+            <div className="space-y-4 p-4">
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
+                <div className="min-w-0">
+                  <Label htmlFor="conn-provider" className="mb-1.5 text-xs font-medium text-heading">
+                    Provider
+                  </Label>
+                  <select
+                    id="conn-provider"
+                    value={provider}
+                    onChange={(e) => handleProviderDropdownChange(e.target.value)}
+                    className="h-9 w-full min-w-0 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    {SUPPORTED_PROVIDERS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="min-w-0">
+                  <Label htmlFor="conn-name" className="mb-1.5 text-xs font-medium text-heading">
+                    Display Name
+                  </Label>
+                  <Input
+                    id="conn-name"
+                    placeholder="EMEA Revenue Workspace"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    className="h-9 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <Label htmlFor="conn-label" className="mb-1.5 text-xs font-medium text-heading">
+                    Account Label
+                  </Label>
+                  <Input
+                    id="conn-label"
+                    placeholder="tony.walteur@gmail.com"
+                    value={accountLabel}
+                    onChange={(e) => setAccountLabel(e.target.value)}
+                    className="h-9 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <Label htmlFor="conn-scopes" className="mb-1.5 text-xs font-medium text-heading">
+                    Permissions (comma-separated)
+                  </Label>
+                  <Input
+                    id="conn-scopes"
+                    value={scopesCsv}
+                    onChange={(e) => setScopesCsv(e.target.value)}
+                    className="h-9 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <Label htmlFor="conn-secret" className="mb-1.5 text-xs font-medium text-heading">
+                    Token / Key (write-only)
+                  </Label>
+                  <Input
+                    id="conn-secret"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="Never shown after save"
+                    value={writeOnlySecret}
+                    onChange={(e) => setWriteOnlySecret(e.target.value)}
+                    className="h-9 rounded-[6px] px-2.5 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  size="sm"
+                  loading={upsertConn.isPending}
+                  onClick={() => void handleConnect()}
                 >
-                  {SUPPORTED_PROVIDERS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
+                  <Plus aria-hidden="true" />
+                  Save Encrypted Connection
+                </Button>
               </div>
-              <div className="min-w-0">
-                <Label htmlFor="conn-name">Display Name</Label>
-                <Input
-                  id="conn-name"
-                  placeholder="EMEA Revenue Workspace"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className="h-11 text-sm"
-                />
-              </div>
-              <div className="min-w-0">
-                <Label htmlFor="conn-label">Account Label</Label>
-                <Input
-                  id="conn-label"
-                  placeholder="tony.walteur@gmail.com"
-                  value={accountLabel}
-                  onChange={(e) => setAccountLabel(e.target.value)}
-                  className="h-11 text-sm"
-                />
-              </div>
-              <div className="min-w-0">
-                <Label htmlFor="conn-scopes">Permissions (comma-separated)</Label>
-                <Input
-                  id="conn-scopes"
-                  value={scopesCsv}
-                  onChange={(e) => setScopesCsv(e.target.value)}
-                  className="h-11 text-sm"
-                />
-              </div>
-              <div className="min-w-0">
-                <Label htmlFor="conn-secret">Token / Key (write-only)</Label>
-                <Input
-                  id="conn-secret"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="Never shown after save"
-                  value={writeOnlySecret}
-                  onChange={(e) => setWriteOnlySecret(e.target.value)}
-                  className="h-11 text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end">
-              <Button
-                size="sm"
-                loading={upsertConn.isPending}
-                onClick={() => void handleConnect()}
-              >
-                <Plus aria-hidden="true" />
-                Save Encrypted Connection
-              </Button>
             </div>
           </section>
 
+          {/* Active Connections Grid */}
           {connectionList.length === 0 ? (
             <EmptyState
               icon={Plug}
@@ -967,7 +1057,7 @@ export default function GtmConnectionsPage() {
               description="Connect Google Workspace, Microsoft 365, SMTP/IMAP, Zoom, Elephant Scheduling, LinkedIn, Slack, or Rain above."
             />
           ) : (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
               {connectionList.map((conn) => {
                 const scopes = parseScopes(conn.scopes_json);
                 const healthy = isConnectionActive(conn.status) && !conn.last_error_class;
@@ -977,55 +1067,54 @@ export default function GtmConnectionsPage() {
                 return (
                   <article
                     key={conn.id}
-                    className="flex min-w-0 flex-col justify-between gap-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)"
+                    className="flex min-w-0 flex-col justify-between gap-3.5 rounded-[10px] border border-border bg-card p-4"
                   >
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
+                          <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
                             {providerLabel}
                           </p>
-                          <h3 className="text-base font-semibold text-heading">
+                          <h3 className="mt-0.5 text-[14px] font-semibold text-heading">
                             {conn.display_name}
                           </h3>
                           <p className="truncate text-xs text-muted-foreground">
                             {conn.account_label}
                           </p>
                         </div>
-                        <Badge
-                          tone={healthy ? 'success' : 'warning'}
-                          className="shrink-0 rounded-[6px] font-mono"
-                        >
+                        <span className="studio-pill shrink-0 font-mono text-[11px]">
+                          <span
+                            className={cn(
+                              'studio-pill-dot',
+                              healthy ? 'bg-[var(--studio-green)]' : 'bg-[var(--studio-amber)]',
+                            )}
+                            aria-hidden="true"
+                          />
                           {conn.status}
-                        </Badge>
+                        </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        <Badge
-                          tone="neutral"
-                          className={cn(
-                            'rounded-[6px] font-mono',
-                            conn.has_secret && 'bg-accent text-accent-foreground',
-                          )}
-                        >
-                          <ShieldCheck aria-hidden="true" />
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <span className="studio-pill font-mono text-[10.5px]">
+                          <ShieldCheck className="size-3 text-muted-foreground" aria-hidden="true" />
                           {conn.has_secret
                             ? `KMS v${conn.key_version} sealed`
                             : 'No secret stored'}
-                        </Badge>
+                        </span>
                         {conn.last_error_class ? (
-                          <Badge tone="danger" className="rounded-[6px] font-mono">
+                          <span className="studio-pill border-danger/30 bg-danger-soft font-mono text-[10.5px] text-danger">
+                            <span className="studio-pill-dot bg-[var(--studio-red)]" aria-hidden="true" />
                             {conn.last_error_class}
-                          </Badge>
+                          </span>
                         ) : null}
                       </div>
 
                       {scopes.length > 0 ? (
-                        <div className="flex flex-wrap gap-1 pt-1">
+                        <div className="flex flex-wrap gap-1 pt-0.5">
                           {scopes.map((scope) => (
                             <code
                               key={scope}
-                              className="rounded-[6px] bg-muted px-1.5 py-0.5 font-mono text-[0.65rem] text-muted-foreground"
+                              className="rounded-[5px] border border-border bg-surface-subtle px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground"
                             >
                               {scope}
                             </code>
@@ -1034,14 +1123,14 @@ export default function GtmConnectionsPage() {
                       ) : null}
                     </div>
 
-                    <div className="flex items-center justify-between border-t border-border pt-3 text-xs">
-                      <span className="font-mono text-muted-foreground">
+                    <div className="flex items-center justify-between border-t border-divider pt-2.5 text-xs">
+                      <span className="truncate font-mono text-[11px] text-muted-foreground">
                         Checked: {conn.last_health_check_at ?? 'Pending'}
                       </span>
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="h-8 px-2.5 text-danger"
+                        className="h-7 px-2 text-danger hover:bg-danger-soft hover:text-danger"
                         disabled={revokeConn.isPending}
                         onClick={() => void handleRevoke(conn.id)}
                       >
@@ -1057,68 +1146,80 @@ export default function GtmConnectionsPage() {
         </TabsContent>
 
         {/* Tab 2: Booking Pools & Synced Meetings */}
-        <TabsContent value="scheduling" className="space-y-6">
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <div>
-              <h2 className="text-lg font-semibold text-heading">Create Round-Robin Booking Pool</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Create a shareable Elephant booking link that rotates meetings fairly across your
-                team.
-              </p>
+        <TabsContent value="scheduling" className="space-y-5">
+          <section className="studio-panel">
+            <div className="studio-panel-h border-b border-divider">
+              <div>
+                <h2>Create Round-Robin Booking Pool</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Create a shareable Elephant booking link that rotates meetings fairly across your
+                  team.
+                </p>
+              </div>
             </div>
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
+            <div className="grid gap-3 p-4 md:grid-cols-2 lg:grid-cols-5">
               <div className="min-w-0">
-                <Label htmlFor="pool-name">Pool Name</Label>
+                <Label htmlFor="pool-name" className="mb-1.5 text-xs font-medium text-heading">
+                  Pool Name
+                </Label>
                 <Input
                   id="pool-name"
                   placeholder="Founders Discovery 30m"
                   value={poolName}
                   onChange={(e) => setPoolName(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
                 />
               </div>
               <div className="min-w-0">
-                <Label htmlFor="pool-slug">Booking Slug</Label>
+                <Label htmlFor="pool-slug" className="mb-1.5 text-xs font-medium text-heading">
+                  Booking Slug
+                </Label>
                 <Input
                   id="pool-slug"
                   placeholder="founders-discovery"
                   value={poolSlug}
                   onChange={(e) => setPoolSlug(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
                 />
               </div>
               <div className="min-w-0">
-                <Label htmlFor="pool-url">Booking Base URL</Label>
+                <Label htmlFor="pool-url" className="mb-1.5 text-xs font-medium text-heading">
+                  Booking Base URL
+                </Label>
                 <Input
                   id="pool-url"
                   value={poolBaseUrl}
                   onChange={(e) => setPoolBaseUrl(e.target.value)}
                   placeholder="/book"
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
                 />
               </div>
               <div className="min-w-0">
-                <Label htmlFor="pool-members">Team Hosts (CSV)</Label>
+                <Label htmlFor="pool-members" className="mb-1.5 text-xs font-medium text-heading">
+                  Team Hosts (CSV)
+                </Label>
                 <Input
                   id="pool-members"
                   value={poolMembersCsv}
                   onChange={(e) => setPoolMembersCsv(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
                 />
               </div>
               <div className="min-w-0">
-                <Label htmlFor="pool-duration">Duration (min)</Label>
+                <Label htmlFor="pool-duration" className="mb-1.5 text-xs font-medium text-heading">
+                  Duration (min)
+                </Label>
                 <div className="flex gap-2">
                   <Input
                     id="pool-duration"
                     type="number"
                     value={poolDuration}
                     onChange={(e) => setPoolDuration(e.target.value)}
-                    className="h-10 w-20 shrink-0 text-sm"
+                    className="h-9 w-20 shrink-0 rounded-[6px] px-2.5 text-xs"
                   />
                   <Button
-                    size="sm"
-                    className="min-w-0 flex-1"
+                    size="md"
+                    className="h-9 min-w-0 flex-1"
                     loading={createPool.isPending}
                     onClick={() => void handleCreatePool()}
                   >
@@ -1133,7 +1234,7 @@ export default function GtmConnectionsPage() {
           {lastAssignment ? (
             <div
               role="status"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-success-text/30 bg-success-soft px-4 py-3 text-xs text-success-text"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-success-text/25 bg-success-soft px-3.5 py-2.5 text-xs text-success-text"
             >
               <span>
                 Next round-robin host assigned: <strong>{lastAssignment.host_user_id}</strong> (pool{' '}
@@ -1143,7 +1244,7 @@ export default function GtmConnectionsPage() {
             </div>
           ) : null}
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-3 md:grid-cols-2">
             {poolList.map((pool) => {
               const members = parseMembers(pool.member_user_ids_json);
               const liveBookingPath = `/book/${pool.slug}`;
@@ -1151,38 +1252,31 @@ export default function GtmConnectionsPage() {
               return (
                 <article
                   key={pool.id}
-                  className="min-w-0 space-y-3 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)"
+                  className="min-w-0 space-y-3 rounded-[10px] border border-border bg-card p-4"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <h3 className="text-base font-semibold text-heading">{pool.name}</h3>
-                      <p className="mt-0.5 break-all font-mono text-xs text-primary">
+                      <h3 className="text-[14px] font-semibold text-heading">{pool.name}</h3>
+                      <p className="mt-0.5 break-all font-mono text-[11.5px] text-link">
                         {liveBookingUrl}
                       </p>
                     </div>
-                    <Badge
-                      tone="neutral"
-                      className="shrink-0 rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
-                    >
+                    <span className="studio-pill shrink-0 font-mono text-[11px]">
                       {pool.duration_minutes} min
-                    </Badge>
+                    </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <Users className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
-                        aria-hidden="true"
-                      />
-                      Hosts: {members.join(', ') || 'None'}
+                    <span>Hosts: {members.join(', ') || 'None'}</span>
+                    <span className="font-mono text-[11px]">
+                      · Position #{pool.round_robin_cursor}
                     </span>
-                    <span className="font-mono">· Position #{pool.round_robin_cursor}</span>
                   </div>
-                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-divider pt-3">
                     <Button size="sm" variant="primary" asChild>
                       <a href={liveBookingPath} target="_blank" rel="noreferrer">
                         <ExternalLink className="size-3.5" aria-hidden="true" />
-                        Open Booking Page ↗
+                        Open Booking Page
                       </a>
                     </Button>
                     <Button
@@ -1222,62 +1316,69 @@ export default function GtmConnectionsPage() {
             })}
           </div>
 
-          <section className="space-y-3 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <h2 className="text-lg font-semibold text-heading">
-              Synced Bookings ({bookingList.length})
-            </h2>
+          <section className="studio-panel overflow-hidden">
+            <div className="studio-panel-h justify-between border-b border-divider">
+              <h2>Synced Bookings ({bookingList.length})</h2>
+              <span className="font-mono text-[11px] text-muted-foreground">
+                Auto-attached to Contacts &amp; Deals
+              </span>
+            </div>
             {bookingList.length === 0 ? (
-              <EmptyState
-                icon={Calendar}
-                title="No bookings synced yet"
-                description="Meetings scheduled through Elephant Booking Links automatically attach to Contacts & Deals and pause follow-up sequences."
-                className="py-8"
-              />
+              <div className="p-4">
+                <EmptyState
+                  icon={Calendar}
+                  title="No bookings synced yet"
+                  description="Meetings scheduled through Elephant Booking Links automatically attach to Contacts & Deals and pause follow-up sequences."
+                  className="py-8"
+                />
+              </div>
             ) : (
-              <div className="overflow-x-auto rounded-2xl border border-border">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-muted/60 text-muted-foreground">
+              <div className="overflow-x-auto">
+                <table className="studio-tbl">
+                  <thead>
                     <tr>
-                      <th className="px-4 py-2.5 font-semibold">Meeting &amp; Attendee</th>
-                      <th className="px-4 py-2.5 font-semibold">Host</th>
-                      <th className="px-4 py-2.5 font-semibold">CRM Links</th>
-                      <th className="px-4 py-2.5 font-semibold">Status</th>
-                      <th className="px-4 py-2.5 font-semibold">Video</th>
+                      <th>Meeting &amp; Attendee</th>
+                      <th>Host</th>
+                      <th>CRM Links</th>
+                      <th>Status</th>
+                      <th>Video</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border">
+                  <tbody>
                     {bookingList.map((booking) => (
                       <tr key={booking.id}>
-                        <td className="px-4 py-2.5">
-                          <p className="font-semibold text-heading">{booking.title}</p>
-                          <p className="inline-flex items-center gap-1.5 text-muted-foreground">
-                            <span
-                              className="inline-block size-1.5 shrink-0 rounded-full bg-eclaircie"
-                              aria-hidden="true"
-                            />
+                        <td className="py-2">
+                          <p className="font-medium text-heading">{booking.title}</p>
+                          <p className="text-[11.5px] text-muted-foreground">
                             {booking.attendee_name} ({booking.attendee_email}) · {booking.start_time}
                           </p>
                         </td>
-                        <td className="px-4 py-2.5 font-mono">{booking.host_user_id}</td>
-                        <td className="px-4 py-2.5 font-mono text-[0.7rem] text-muted-foreground">
+                        <td className="font-mono text-xs text-foreground">{booking.host_user_id}</td>
+                        <td className="font-mono text-[11px] text-muted-foreground">
                           {booking.contact_id ? `contact:${booking.contact_id}` : '-'}
                           {booking.deal_id ? ` · deal:${booking.deal_id}` : ''}
                         </td>
-                        <td className="px-4 py-2.5">
-                          <Badge
-                            tone={booking.status === 'accepted' ? 'success' : 'neutral'}
-                            className="rounded-[6px] font-mono"
-                          >
+                        <td>
+                          <span className="studio-pill font-mono text-[11px]">
+                            <span
+                              className={cn(
+                                'studio-pill-dot',
+                                booking.status === 'accepted'
+                                  ? 'bg-[var(--studio-green)]'
+                                  : 'bg-[var(--studio-gray)]',
+                              )}
+                              aria-hidden="true"
+                            />
                             {booking.status}
-                          </Badge>
+                          </span>
                         </td>
-                        <td className="px-4 py-2.5">
+                        <td>
                           {isSafeHttpUrl(booking.video_url) ? (
                             <a
                               href={booking.video_url}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1 underline"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
                             >
                               <Video className="size-3.5" aria-hidden="true" />
                               Join
@@ -1297,124 +1398,125 @@ export default function GtmConnectionsPage() {
         </TabsContent>
 
         {/* Tab 3: API Keys & Webhooks */}
-        <TabsContent value="api" className="grid gap-6 lg:grid-cols-2">
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+        <TabsContent value="api" className="grid gap-4 lg:grid-cols-2">
+          <section className="studio-panel flex flex-col">
+            <div className="studio-panel-h justify-between border-b border-divider">
               <div>
-                <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
-                  <KeyRound className="size-5 text-primary" aria-hidden="true" />
+                <h2 className="inline-flex items-center gap-1.5">
+                  <KeyRound className="size-3.5 text-muted-foreground" aria-hidden="true" />
                   Workspace API Keys
                 </h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   Issue scoped read-and-propose keys for external IDE tools and custom automations.
                 </p>
               </div>
-              <Badge
-                tone="neutral"
-                className="rounded-[6px] bg-accent font-mono text-accent-foreground"
-              >
-                Least Privilege
-              </Badge>
+              <span className="studio-pill font-mono text-[10.5px]">Least Privilege</span>
             </div>
 
-            {apiKeysForbidden ? (
-              <p className="rounded-2xl border border-border bg-background/60 p-4 text-xs text-muted-foreground">
-                Ask a workspace admin for agent access to issue or revoke API keys.
-              </p>
-            ) : (
-              <>
-                <div className="flex gap-2">
-                  <Input
-                    aria-label="Workspace API key label"
-                    placeholder="Key label (e.g. Cursor Copilot)"
-                    value={apiKeyName}
-                    onChange={(e) => setApiKeyName(e.target.value)}
-                    className="h-10 text-sm"
-                  />
-                  <Button
-                    size="sm"
-                    loading={createMcpKey.isPending}
-                    disabled={!apiKeyName.trim()}
-                    onClick={() => void handleCreateApiKey()}
-                  >
-                    Issue Key
-                  </Button>
-                </div>
-
-                {createdApiKey ? (
-                  <div
-                    role="status"
-                    className="space-y-2 rounded-2xl border border-warning-text/30 bg-warning-soft p-3.5 text-xs text-warning-text"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-semibold">Copy key now (shown once):</p>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-xs"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(createdApiKey.raw_api_key);
-                          toast.success({ title: 'API key copied' });
-                        }}
-                      >
-                        <Copy className="size-3" aria-hidden="true" />
-                        Copy
-                      </Button>
-                    </div>
-                    <code className="block break-all font-mono">{createdApiKey.raw_api_key}</code>
+            <div className="space-y-3.5 p-4">
+              {apiKeysForbidden ? (
+                <p className="rounded-[8px] border border-border bg-surface-subtle p-3.5 text-xs text-muted-foreground">
+                  Ask a workspace admin for agent access to issue or revoke API keys.
+                </p>
+              ) : (
+                <>
+                  <div className="flex gap-2">
+                    <Input
+                      aria-label="Workspace API key label"
+                      placeholder="Key label (e.g. Cursor Copilot)"
+                      value={apiKeyName}
+                      onChange={(e) => setApiKeyName(e.target.value)}
+                      className="h-9 rounded-[6px] px-2.5 text-xs"
+                    />
+                    <Button
+                      size="md"
+                      className="h-9"
+                      loading={createMcpKey.isPending}
+                      disabled={!apiKeyName.trim()}
+                      onClick={() => void handleCreateApiKey()}
+                    >
+                      Issue Key
+                    </Button>
                   </div>
-                ) : null}
 
-                {mcpKeyList.length === 0 ? (
-                  <p className="rounded-2xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                    No API keys issued yet.
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {mcpKeyList.map((k) => (
-                      <li
-                        key={k.id}
-                        className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-background/60 px-3.5 py-2.5 text-xs"
-                      >
-                        <div>
-                          <p className="font-semibold text-heading">{k.name}</p>
-                          <p className="font-mono text-[0.7rem] text-muted-foreground">
-                            {k.revoked_at ? `Revoked ${k.revoked_at}` : `Active · ${k.created_at}`}
-                          </p>
-                        </div>
-                        {!k.revoked_at ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 px-2 text-danger"
-                            loading={revokeMcpKey.isPending}
-                            onClick={() =>
-                              void revokeMcpKey
-                                .mutateAsync(k.id)
-                                .then(() => toast.success({ title: 'API key revoked' }))
-                            }
-                          >
-                            <Trash2 className="size-3.5" aria-hidden="true" />
-                            Revoke
-                          </Button>
-                        ) : (
-                          <Badge tone="danger" className="rounded-[6px]">
-                            Revoked
-                          </Badge>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
+                  {createdApiKey ? (
+                    <div
+                      role="status"
+                      className="space-y-1.5 rounded-[8px] border border-warning-text/30 bg-warning-soft p-3 text-xs text-warning-text"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold">Copy key now (shown once):</p>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(createdApiKey.raw_api_key);
+                            toast.success({ title: 'API key copied' });
+                          }}
+                        >
+                          <Copy className="size-3" aria-hidden="true" />
+                          Copy
+                        </Button>
+                      </div>
+                      <code className="block break-all font-mono text-[11.5px]">
+                        {createdApiKey.raw_api_key}
+                      </code>
+                    </div>
+                  ) : null}
+
+                  {mcpKeyList.length === 0 ? (
+                    <p className="rounded-[8px] border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                      No API keys issued yet.
+                    </p>
+                  ) : (
+                    <ul className="overflow-hidden rounded-[8px] border border-border">
+                      {mcpKeyList.map((k) => (
+                        <li
+                          key={k.id}
+                          className="studio-row justify-between first:border-t-0"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-[13px] font-medium text-heading">{k.name}</p>
+                            <p className="font-mono text-[11px] text-muted-foreground">
+                              {k.revoked_at ? `Revoked ${k.revoked_at}` : `Active · ${k.created_at}`}
+                            </p>
+                          </div>
+                          {!k.revoked_at ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 px-2 text-danger hover:bg-danger-soft hover:text-danger"
+                              loading={revokeMcpKey.isPending}
+                              onClick={() =>
+                                void revokeMcpKey
+                                  .mutateAsync(k.id)
+                                  .then(() => toast.success({ title: 'API key revoked' }))
+                              }
+                            >
+                              <Trash2 className="size-3.5" aria-hidden="true" />
+                              Revoke
+                            </Button>
+                          ) : (
+                            <span className="studio-pill border-danger/30 bg-danger-soft text-danger">
+                              <span className="studio-pill-dot bg-[var(--studio-red)]" aria-hidden="true" />
+                              Revoked
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </div>
           </section>
 
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <section className="studio-panel flex flex-col">
+            <div className="studio-panel-h justify-between border-b border-divider">
               <div>
-                <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-heading">
-                  <Webhook className="size-5 text-primary" aria-hidden="true" />
+                <h2 className="inline-flex items-center gap-1.5">
+                  <Webhook className="size-3.5 text-muted-foreground" aria-hidden="true" />
                   Webhooks &amp; Sync Endpoints
                 </h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -1431,11 +1533,11 @@ export default function GtmConnectionsPage() {
               </Button>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-2.5 p-4">
               {webhookEndpoints.map((ep) => (
                 <div
                   key={ep.label}
-                  className="space-y-1.5 rounded-2xl border border-border bg-background/60 p-4 text-xs"
+                  className="space-y-1.5 rounded-[8px] border border-border bg-surface-subtle/60 p-3 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-heading">{ep.label}</span>
@@ -1452,7 +1554,7 @@ export default function GtmConnectionsPage() {
                       Copy URL
                     </Button>
                   </div>
-                  <code className="block break-all rounded-lg bg-muted px-2.5 py-1.5 font-mono text-[0.7rem] text-foreground">
+                  <code className="block break-all rounded-[6px] border border-border bg-card px-2.5 py-1.5 font-mono text-[11px] text-foreground">
                     {ep.path}
                   </code>
                   <p className="text-muted-foreground">{ep.detail}</p>
@@ -1461,36 +1563,28 @@ export default function GtmConnectionsPage() {
             </div>
           </section>
 
-          <section
-            aria-labelledby="self-hosted-cli-title"
-            className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card) lg:col-span-2"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
+          <section aria-labelledby="self-hosted-cli-title" className="studio-panel lg:col-span-2">
+            <div className="studio-panel-h justify-between border-b border-divider">
               <div>
-                <h2
-                  id="self-hosted-cli-title"
-                  className="inline-flex items-center gap-2 text-lg font-semibold text-heading"
-                >
-                  <Terminal className="size-5 text-primary" aria-hidden="true" />
+                <h2 id="self-hosted-cli-title" className="inline-flex items-center gap-1.5">
+                  <Terminal className="size-3.5 text-muted-foreground" aria-hidden="true" />
                   Self-Hosted CLI (Optional)
                 </h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Elephant runs 100% in the cloud out of the box. If you ever want to host Elephant
-                  on your own machine and attach a local CLI model, use the commands below.
+                  Elephant runs 100% in the cloud out of the box. Use these commands if you want to
+                  self-host locally or attach a local CLI model.
                 </p>
               </div>
-              <Badge tone="neutral" className="rounded-[6px] font-mono text-[0.65rem]">
-                Optional
-              </Badge>
+              <span className="studio-pill font-mono text-[10.5px]">Optional</span>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid gap-3 p-4 md:grid-cols-2">
               {SELF_HOSTED_CLI_COMMANDS.map((item) => {
                 const isCopied = copiedCliId === item.id;
                 return (
                   <div
                     key={item.id}
-                    className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs"
+                    className="space-y-2 rounded-[8px] border border-border bg-surface-subtle/60 p-3.5 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-heading">{item.step}</span>
@@ -1514,7 +1608,7 @@ export default function GtmConnectionsPage() {
                         )}
                       </Button>
                     </div>
-                    <pre className="overflow-x-auto rounded-lg bg-muted px-2.5 py-2 font-mono text-[0.7rem] text-foreground">
+                    <pre className="overflow-x-auto rounded-[6px] border border-border bg-card px-2.5 py-2 font-mono text-[11px] text-foreground">
                       <code>{item.command}</code>
                     </pre>
                   </div>
@@ -1544,51 +1638,61 @@ export default function GtmConnectionsPage() {
 
           <div className="space-y-3">
             <div>
-              <Label htmlFor="pool-book-title">Meeting Title</Label>
+              <Label htmlFor="pool-book-title" className="mb-1.5 text-xs font-medium text-heading">
+                Meeting Title
+              </Label>
               <Input
                 id="pool-book-title"
                 value={bookTitle}
                 onChange={(e) => setBookTitle(e.target.value)}
-                className="h-10 text-sm"
+                className="h-9 rounded-[6px] px-2.5 text-xs"
               />
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <Label htmlFor="pool-book-email">Attendee Email</Label>
+                <Label htmlFor="pool-book-email" className="mb-1.5 text-xs font-medium text-heading">
+                  Attendee Email
+                </Label>
                 <Input
                   id="pool-book-email"
                   value={bookAttendeeEmail}
                   onChange={(e) => setBookAttendeeEmail(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
                 />
               </div>
               <div>
-                <Label htmlFor="pool-book-name">Attendee Name</Label>
+                <Label htmlFor="pool-book-name" className="mb-1.5 text-xs font-medium text-heading">
+                  Attendee Name
+                </Label>
                 <Input
                   id="pool-book-name"
                   value={bookAttendeeName}
                   onChange={(e) => setBookAttendeeName(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] px-2.5 text-xs"
                 />
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <Label htmlFor="pool-book-host">Assigned Host</Label>
+                <Label htmlFor="pool-book-host" className="mb-1.5 text-xs font-medium text-heading">
+                  Assigned Host
+                </Label>
                 <Input
                   id="pool-book-host"
                   value={bookHost}
                   onChange={(e) => setBookHost(e.target.value)}
-                  className="h-10 font-mono text-xs"
+                  className="h-9 rounded-[6px] px-2.5 font-mono text-xs"
                 />
               </div>
               <div>
-                <Label htmlFor="pool-book-video">Video Provider</Label>
+                <Label htmlFor="pool-book-video" className="mb-1.5 text-xs font-medium text-heading">
+                  Video Provider
+                </Label>
                 <select
                   id="pool-book-video"
                   value={bookVideoProvider}
                   onChange={(e) => setBookVideoProvider(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-input bg-card px-3 text-xs"
+                  className="h-9 w-full rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
                 >
                   <option value="google_meet">Google Meet</option>
                   <option value="zoom">Zoom</option>
@@ -1599,21 +1703,25 @@ export default function GtmConnectionsPage() {
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <Label htmlFor="pool-book-start">Start (ISO UTC)</Label>
+                <Label htmlFor="pool-book-start" className="mb-1.5 text-xs font-medium text-heading">
+                  Start (ISO UTC)
+                </Label>
                 <Input
                   id="pool-book-start"
                   value={bookStartAt}
                   onChange={(e) => setBookStartAt(e.target.value)}
-                  className="h-10 font-mono text-xs"
+                  className="h-9 rounded-[6px] px-2.5 font-mono text-xs"
                 />
               </div>
               <div>
-                <Label htmlFor="pool-book-end">End (ISO UTC)</Label>
+                <Label htmlFor="pool-book-end" className="mb-1.5 text-xs font-medium text-heading">
+                  End (ISO UTC)
+                </Label>
                 <Input
                   id="pool-book-end"
                   value={bookEndAt}
                   onChange={(e) => setBookEndAt(e.target.value)}
-                  className="h-10 font-mono text-xs"
+                  className="h-9 rounded-[6px] px-2.5 font-mono text-xs"
                 />
               </div>
             </div>

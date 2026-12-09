@@ -51,24 +51,27 @@ function Item({ item, onNavigate }: { item: NotificationItem; onNavigate: () => 
       <span
         aria-hidden="true"
         className={cn(
-          'mt-1.5 size-2 shrink-0 rounded-full',
+          'mt-1.5 size-1.5 shrink-0 rounded-full',
           unread ? 'bg-primary' : 'bg-transparent',
         )}
       />
       <span className="min-w-0 flex-1">
         {unread ? <span className="sr-only">Unread. </span> : null}
         <span
-          className={cn('block text-sm', unread ? 'font-medium text-heading' : 'text-foreground')}
+          className={cn(
+            'block text-[13px] leading-snug',
+            unread ? 'font-medium text-heading' : 'text-foreground',
+          )}
         >
           {text}
         </span>
-        <When ms={item.createdAt} className="mt-0.5 block text-xs text-muted-foreground" />
+        <When ms={item.createdAt} className="mt-1 block text-[11.5px] text-muted-foreground" />
       </span>
     </>
   );
 
   return (
-    <li className="flex items-start gap-2 border-b border-border px-4 py-3 last:border-0">
+    <li className="flex items-start gap-2 border-b border-divider px-3 py-2 last:border-0">
       {to ? (
         <Link
           to={to}
@@ -76,12 +79,14 @@ function Item({ item, onNavigate }: { item: NotificationItem; onNavigate: () => 
             if (unread) markRead.mutate(item.id);
             onNavigate();
           }}
-          className="flex min-w-0 flex-1 items-start gap-3 rounded-xl p-1 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+          className="flex min-w-0 flex-1 items-start gap-2.5 rounded-[6px] px-2 py-1.5 transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-ring"
         >
           {body}
         </Link>
       ) : (
-        <div className="flex min-w-0 flex-1 items-start gap-3 p-1">{body}</div>
+        <div className="flex min-w-0 flex-1 items-start gap-2.5 rounded-[6px] px-2 py-1.5">
+          {body}
+        </div>
       )}
       {unread ? (
         <Button
@@ -90,7 +95,7 @@ function Item({ item, onNavigate }: { item: NotificationItem; onNavigate: () => 
           loading={markRead.isPending}
           onClick={() => markRead.mutate(item.id)}
           aria-label={`Mark as read: ${text}`}
-          className="shrink-0"
+          className="mt-0.5 h-7 shrink-0 rounded-[6px] px-2 text-xs text-muted-foreground hover:text-heading"
         >
           Mark as read
         </Button>
@@ -106,32 +111,38 @@ function Panel({ onNavigate }: { onNavigate: () => void }) {
 
   return (
     <>
-      <div className="flex items-start justify-between gap-3 border-b border-border px-5 pb-4 pt-5 pr-14">
+      <div className="flex items-start justify-between gap-3 border-b border-border bg-surface-subtle px-5 py-4 pr-14">
         <div>
-          <SheetTitle className="text-lg">Notifications</SheetTitle>
-          <SheetDescription className="mt-0.5">
+          <SheetTitle className="text-[15px] font-semibold tracking-[-0.01em] text-heading">
+            Notifications
+          </SheetTitle>
+          <SheetDescription className="mt-0.5 text-xs text-muted-foreground">
             Videos that are ready, screenings that need a look, and forwarded links.
           </SheetDescription>
         </div>
       </div>
       {unreadIds.length > 1 ? (
-        <div className="border-b border-border px-4 py-2">
+        <div className="flex items-center justify-between border-b border-border bg-card px-4 py-1.5">
+          <span className="text-[11.5px] font-medium text-muted-foreground tabular-nums">
+            {unreadIds.length} unread
+          </span>
           <Button
             variant="ghost"
             size="sm"
             onClick={() => unreadIds.forEach((id) => markRead.mutate(id))}
+            className="h-7 rounded-[6px] px-2 text-xs"
           >
-            <CheckCheck aria-hidden="true" />
+            <CheckCheck aria-hidden="true" className="size-3.5" />
             Mark all as read
           </Button>
         </div>
       ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {list.isPending ? (
-          <div role="status" className="grid gap-3 p-4">
+          <div role="status" className="grid gap-2 p-4">
             <span className="sr-only">Loading notifications</span>
             {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-14 w-full rounded-2xl" />
+              <Skeleton key={i} className="h-14 w-full rounded-[6px]" />
             ))}
           </div>
         ) : list.isError ? (
@@ -142,11 +153,11 @@ function Panel({ onNavigate }: { onNavigate: () => void }) {
             </Button>
           </div>
         ) : list.items.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 px-6 pb-8 pt-10 text-center">
-            <span className="inline-flex h-11 w-[4.5rem] items-center justify-center rounded-full bg-accent text-accent-foreground">
-              <BellOff className="size-5" aria-hidden="true" />
+          <div className="flex flex-col items-center gap-3 px-6 pb-8 pt-12 text-center">
+            <span className="inline-flex size-10 items-center justify-center rounded-[8px] border border-border bg-surface-subtle text-muted-foreground">
+              <BellOff className="size-4" aria-hidden="true" />
             </span>
-            <p className="text-sm text-muted-foreground">You are all caught up.</p>
+            <p className="text-[13px] font-medium text-muted-foreground">You are all caught up.</p>
           </div>
         ) : (
           <>
@@ -156,7 +167,7 @@ function Panel({ onNavigate }: { onNavigate: () => void }) {
               ))}
             </ul>
             {list.hasNextPage ? (
-              <div className="flex justify-center p-4">
+              <div className="flex justify-center border-t border-divider p-3">
                 <Button
                   variant="secondary"
                   size="sm"
@@ -191,21 +202,21 @@ export function NotificationsBell() {
         <Button
           variant="ghost"
           size="icon"
-          className="relative"
+          className="relative size-[30px] rounded-[6px] text-muted-foreground hover:bg-surface-subtle hover:text-heading"
           aria-label={count ? `Notifications, ${count} unread` : 'Notifications'}
         >
-          <Bell aria-hidden="true" />
+          <Bell className="size-4" aria-hidden="true" />
           {count ? (
             <span
               aria-hidden="true"
-              className="absolute right-0.5 top-0.5 inline-flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-primary px-1 text-[0.6875rem] font-medium tabular-nums text-primary-foreground ring-2 ring-background"
+              className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-[5px] bg-primary px-1 font-mono text-[10px] font-semibold leading-none tabular-nums text-primary-foreground ring-2 ring-card"
             >
               {count}
             </span>
           ) : null}
         </Button>
       </SheetTrigger>
-      <SheetContent side="right" className="w-[min(26rem,calc(100%-2rem))]">
+      <SheetContent side="right" className="w-[min(25rem,calc(100%-2rem))] border-l border-border bg-card p-0">
         {open ? <Panel onNavigate={() => setOpen(false)} /> : null}
       </SheetContent>
     </Sheet>

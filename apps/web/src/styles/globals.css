@@ -637,3 +637,155 @@ html:has(.vx-full-surface) {
     animation-delay: 0s !important;
   }
 }
+
+/* ============================================================================
+ * Gr8r Studio Drawer, Kbd, Calendar & Gantt Primitives
+ * ============================================================================ */
+@keyframes studioFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes studioDrawerIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@layer components {
+  .studio-drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    justify-content: flex-end;
+    background: var(--overlay);
+    backdrop-filter: blur(2px);
+    animation: studioFadeIn 160ms var(--ease-standard) both;
+  }
+
+  .studio-drawer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: min(520px, calc(100vw - 24px));
+    height: 100%;
+    overflow: hidden;
+    background: var(--card);
+    color: var(--card-foreground);
+    border-left: 1px solid var(--border);
+    box-shadow: var(--shadow-pop);
+    animation: studioDrawerIn 210ms var(--ease-standard) both;
+  }
+
+  .studio-drawer-h {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+
+  .studio-drawer-b {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px;
+  }
+
+  .studio-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    box-shadow: inset 0 -1px 0 var(--border);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+
+  .studio-cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .studio-cal-day {
+    min-height: 92px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    background: var(--card);
+    transition: background-color 140ms var(--ease-standard);
+  }
+  .studio-cal-day:hover {
+    background: var(--surface-2);
+  }
+  .studio-cal-day[data-outside='true'] {
+    background: var(--sunken);
+    color: var(--text-3);
+  }
+  .studio-cal-day[data-today='true'] {
+    box-shadow: inset 0 2px 0 var(--primary);
+  }
+
+  .studio-gantt-track {
+    position: relative;
+    height: 28px;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 6px;
+    border: 1px solid var(--divider);
+    background: var(--surface-2);
+  }
+
+  .studio-gantt-bar {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    border-radius: 4px;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition:
+      filter 140ms var(--ease-standard),
+      transform 140ms var(--ease-standard);
+  }
+  .studio-gantt-bar:hover {
+    filter: brightness(1.06);
+  }
+}
+

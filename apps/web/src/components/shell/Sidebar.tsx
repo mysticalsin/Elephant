@@ -8,6 +8,7 @@ import {
   PanelLeftOpen,
   Settings,
   Settings2,
+  Star,
 } from 'lucide-react';
 import { Fragment, useEffect, useId, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
@@ -26,7 +27,7 @@ function itemMatchesPath(item: { to: string; end?: boolean | undefined }, pathna
   return pathname === item.to || pathname.startsWith(`${item.to}/`);
 }
 
-function ExpandedNavList({
+function PinnedSection({
   items,
   onNavigate,
   badges,
@@ -35,7 +36,96 @@ function ExpandedNavList({
   onNavigate?: (() => void) | undefined;
   badges?: Readonly<Record<string, number>> | undefined;
 }) {
-  const { openSplit } = useWorkspace();
+  const { togglePinRoute } = useWorkspace();
+
+  if (items.length === 0) return null;
+
+  return (
+    <section aria-label="Pinned" className="mt-1 grid gap-0.5 border-b border-border pb-2.5">
+      <p className="flex h-6 items-center gap-1.5 px-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+        <Star className="size-3 fill-current text-[var(--studio-amber)]" aria-hidden="true" />
+        <span>Pinned</span>
+      </p>
+      <ul className="grid gap-0.5">
+        {items.map(({ to, label, icon: Icon, end }) => {
+          const count = badges?.[to];
+          const hasBadge = typeof count === 'number' && count > 0;
+          const isInboxPill = to === '/gtm/inbox';
+          return (
+            <li key={`pin-${to}`} className="group/pin relative flex items-center">
+              <NavLink
+                to={to}
+                end={end ?? false}
+                onClick={onNavigate}
+                className={({ isActive }) =>
+                  cn(
+                    'flex h-[var(--side-row)] min-w-0 flex-1 items-center gap-2.5 rounded-[6px] px-2 text-[13px] font-[450] transition-[background-color,color,box-shadow] duration-150 ease-standard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                    isActive
+                      ? 'bg-card font-medium text-heading shadow-[0_1px_2px_rgba(28,25,20,0.05),0_0_0_1px_var(--border)] dark:bg-[#2d2d2b] dark:text-heading dark:shadow-none'
+                      : 'text-[var(--text-2)] hover:bg-[var(--surface-3)] hover:text-heading',
+                  )
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <Icon
+                      className={cn(
+                        'size-[15px] shrink-0 transition-colors',
+                        isActive
+                          ? 'text-heading'
+                          : 'text-muted-foreground group-hover/pin:text-heading',
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+                    {hasBadge ? (
+                      <span
+                        aria-label={`${count} unread`}
+                        className={cn(
+                          'shrink-0 tabular-nums transition-opacity group-hover/pin:opacity-0',
+                          isInboxPill
+                            ? 'inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground'
+                            : 'text-[11px] font-medium text-muted-foreground',
+                        )}
+                      >
+                        {count > 99 ? '99+' : count}
+                      </span>
+                    ) : null}
+                  </>
+                )}
+              </NavLink>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  togglePinRoute(to);
+                }}
+                title={`Unpin ${label}`}
+                aria-label={`Unpin ${label}`}
+                className="pointer-events-none absolute right-1 inline-flex size-[22px] items-center justify-center rounded-[5px] border border-border bg-card text-[var(--studio-amber)] opacity-0 shadow-xs transition-opacity hover:border-border-strong hover:text-heading group-hover/pin:pointer-events-auto group-hover/pin:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-[var(--surface-2)]"
+              >
+                <Star className="size-3 fill-current" aria-hidden="true" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function ExpandedNavList({
+  items,
+  onNavigate,
+  badges,
+  pinnable = false,
+}: {
+  items: readonly SidebarEntry[];
+  onNavigate?: (() => void) | undefined;
+  badges?: Readonly<Record<string, number>> | undefined;
+  pinnable?: boolean | undefined;
+}) {
+  const { openSplit, isPinned, togglePinRoute } = useWorkspace();
 
   return (
     <ul className="grid gap-0.5">
@@ -43,6 +133,8 @@ function ExpandedNavList({
         const count = badges?.[to];
         const hasBadge = typeof count === 'number' && count > 0;
         const isInboxPill = to === '/gtm/inbox';
+        const pinned = pinnable && isPinned(to);
+        const hasHoverActions = Boolean(splitRoute) || pinnable;
         return (
           <li key={to} className="group/row relative flex items-center">
             <NavLink
@@ -75,7 +167,7 @@ function ExpandedNavList({
                       aria-label={`${count} unread`}
                       className={cn(
                         'shrink-0 tabular-nums transition-opacity',
-                        splitRoute && 'group-hover/row:opacity-0',
+                        hasHoverActions && 'group-hover/row:opacity-0',
                         isInboxPill
                           ? 'inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground'
                           : 'text-[11px] font-medium text-muted-foreground',
@@ -87,19 +179,46 @@ function ExpandedNavList({
                 </>
               )}
             </NavLink>
-            {splitRoute ? (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  openSplit(splitRoute);
-                }}
-                title={`Open ${label} in split view`}
-                aria-label={`Open ${label} in split view`}
-                className="pointer-events-none absolute right-1 inline-flex size-[22px] items-center justify-center rounded-[5px] border border-border bg-card text-muted-foreground opacity-0 shadow-xs transition-opacity hover:border-border-strong hover:text-heading group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-[var(--surface-2)]"
-              >
-                <Columns2 className="size-3" aria-hidden="true" />
-              </button>
+            {hasHoverActions ? (
+              <div className="pointer-events-none absolute right-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+                {pinnable ? (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      togglePinRoute(to);
+                    }}
+                    title={pinned ? `Unpin ${label}` : `Pin ${label} to favorites`}
+                    aria-label={pinned ? `Unpin ${label}` : `Pin ${label}`}
+                    aria-pressed={pinned}
+                    className={cn(
+                      'inline-flex size-[22px] items-center justify-center rounded-[5px] border border-border bg-card shadow-xs transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-[var(--surface-2)]',
+                      pinned
+                        ? 'text-[var(--studio-amber)] hover:text-heading'
+                        : 'text-muted-foreground hover:text-heading',
+                    )}
+                  >
+                    <Star
+                      className={cn('size-3', pinned && 'fill-current')}
+                      aria-hidden="true"
+                    />
+                  </button>
+                ) : null}
+                {splitRoute ? (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openSplit(splitRoute);
+                    }}
+                    title={`Open ${label} in split view`}
+                    aria-label={`Open ${label} in split view`}
+                    className="inline-flex size-[22px] items-center justify-center rounded-[5px] border border-border bg-card text-muted-foreground shadow-xs transition-colors hover:border-border-strong hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring dark:bg-[var(--surface-2)]"
+                  >
+                    <Columns2 className="size-3" aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
             ) : null}
           </li>
         );
@@ -113,11 +232,13 @@ function SidebarSectionGroup({
   items,
   onNavigate,
   badges,
+  pinnable = false,
 }: {
   title: string;
   items: readonly SidebarEntry[];
   onNavigate?: (() => void) | undefined;
   badges?: Readonly<Record<string, number>> | undefined;
+  pinnable?: boolean | undefined;
 }) {
   if (items.length === 0) return null;
   return (
@@ -125,7 +246,12 @@ function SidebarSectionGroup({
       <p className="flex h-6 items-center px-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
         {title}
       </p>
-      <ExpandedNavList items={items} onNavigate={onNavigate} badges={badges} />
+      <ExpandedNavList
+        items={items}
+        onNavigate={onNavigate}
+        badges={badges}
+        pinnable={pinnable}
+      />
     </section>
   );
 }
@@ -351,7 +477,7 @@ export function SidebarContent({
 }) {
   const { data: user } = useMe();
   const { pathname } = useLocation();
-  const { toggleSidebar } = useWorkspace();
+  const { toggleSidebar, pinnedRoutes, setPaletteOpen, setShortcutsOpen } = useWorkspace();
   const sections = user?.sections ?? [];
   const meta = useViewerMeta(canLoadShellGtmMeta(pathname, user?.sections));
   const isGtmRuntime = Boolean(meta.data?.gtmRuntime);
@@ -391,6 +517,17 @@ export function SidebarContent({
   if (isGtmRuntime && unreadChat > 0) badges['/chat'] = unreadChat;
 
   const sidebarNav = unifiedSidebarFor(sections, { isGtmRuntime });
+
+  const entryByRoute = new Map<string, SidebarEntry>();
+  for (const item of [...sidebarNav.primaryAll, ...sidebarNav.settings, ...sidebarNav.admin]) {
+    if (!entryByRoute.has(item.to)) {
+      entryByRoute.set(item.to, item);
+    }
+  }
+  const pinnedEntries: SidebarEntry[] = pinnedRoutes.flatMap((route) => {
+    const match = entryByRoute.get(route);
+    return match ? [match] : [];
+  });
 
   const settingsContainsActive =
     sidebarNav.settings.some((item) => itemMatchesPath(item, pathname)) ||
@@ -451,11 +588,14 @@ export function SidebarContent({
         aria-label="Primary"
         className="flex-1 overflow-y-auto overflow-x-hidden px-2 pb-4 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
+        <PinnedSection items={pinnedEntries} onNavigate={onNavigate} badges={badges} />
+
         <SidebarSectionGroup
           title="Workspace"
           items={sidebarNav.workspace}
           onNavigate={onNavigate}
           badges={badges}
+          pinnable
         />
 
         <SidebarSectionGroup
@@ -463,12 +603,14 @@ export function SidebarContent({
           items={sidebarNav.growth}
           onNavigate={onNavigate}
           badges={badges}
+          pinnable
         />
 
         <SidebarSectionGroup
           title={sidebarNav.closingMediaTitle}
           items={sidebarNav.closingMedia}
           onNavigate={onNavigate}
+          pinnable
         />
 
         {showSettingsGroup ? (
@@ -482,6 +624,38 @@ export function SidebarContent({
           />
         ) : null}
       </nav>
+
+      {/* Calm Hairline Bottom Utility Footer */}
+      <div className="shrink-0 border-t border-border bg-surface-side px-2.5 py-2">
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate?.();
+              setPaletteOpen(true);
+            }}
+            title="Command palette (Cmd+K)"
+            aria-label="Open command palette"
+            className="inline-flex h-7 min-w-0 items-center justify-between gap-1.5 rounded-[6px] border border-border bg-card/85 px-2 text-[11.5px] font-medium text-[var(--text-2)] transition-colors hover:border-border-strong hover:bg-card hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <span className="truncate">Command</span>
+            <kbd className="studio-kbd !h-[17px] !min-w-[17px] !px-1 !text-[9.5px]">⌘K</kbd>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate?.();
+              setShortcutsOpen(true);
+            }}
+            title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+            className="inline-flex h-7 min-w-0 items-center justify-between gap-1.5 rounded-[6px] border border-border bg-card/85 px-2 text-[11.5px] font-medium text-[var(--text-2)] transition-colors hover:border-border-strong hover:bg-card hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <span className="truncate">Shortcuts</span>
+            <kbd className="studio-kbd !h-[17px] !min-w-[17px] !px-1 !text-[9.5px]">?</kbd>
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

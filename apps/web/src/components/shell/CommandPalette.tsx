@@ -10,6 +10,7 @@ import {
   Bot,
   Building2,
   Calendar,
+  CalendarRange,
   CheckSquare,
   Clapperboard,
   Columns2,
@@ -20,12 +21,20 @@ import {
   Hash,
   Inbox,
   Kanban,
+  Keyboard,
   Maximize2,
   MessageSquare,
+  Monitor,
+  Moon,
+  Palette,
+  PanelRight,
   Plug,
+  Plus,
   Search,
   Send,
+  SlidersHorizontal,
   Sparkles,
+  Sun,
   Terminal,
   UserRound,
   type LucideIcon,
@@ -42,6 +51,7 @@ import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import { gtmV2Fetch, gtmV2Keys } from '@/lib/gtm-v2';
 import { useMacroMentionSearch } from '@/lib/macro-workspace';
+import { useTheme, type AccentTheme, type DensityMode } from '@/lib/theme';
 import { useWorkspace } from './WorkspaceContext';
 
 export interface CommandPaletteProps {
@@ -58,7 +68,8 @@ type PaletteGroup =
   | 'Channels & Deals'
   | 'Docs & Tasks'
   | 'Agreements & Pages'
-  | 'Rain Playbooks';
+  | 'Rain Playbooks'
+  | 'Display & Theme';
 
 interface PaletteItem {
   id: string;
@@ -66,6 +77,8 @@ interface PaletteItem {
   label: string;
   subtitle?: string | undefined;
   badge?: string | undefined;
+  shortcut?: string | undefined;
+  swatch?: string | undefined;
   keywords?: string | undefined;
   to?: string | undefined;
   action?: (() => void) | undefined;
@@ -81,6 +94,27 @@ const GROUP_ORDER: readonly PaletteGroup[] = [
   'Docs & Tasks',
   'Agreements & Pages',
   'Rain Playbooks',
+  'Display & Theme',
+];
+
+const ACCENT_PALETTE_OPTIONS: ReadonlyArray<{
+  id: AccentTheme;
+  label: string;
+  swatch: string;
+}> = [
+  { id: 'forest', label: 'Rain Forest', swatch: '#174e43' },
+  { id: 'graphite', label: 'Graphite', swatch: '#2a2926' },
+  { id: 'teal', label: 'Teal', swatch: '#1a7f7a' },
+  { id: 'slate', label: 'Slate Blue', swatch: '#2f6cd4' },
+];
+
+const DENSITY_PALETTE_OPTIONS: ReadonlyArray<{
+  id: DensityMode;
+  label: string;
+  subtitle: string;
+}> = [
+  { id: 'comfortable', label: 'Comfortable', subtitle: 'Default warm-stone spacing and row height' },
+  { id: 'compact', label: 'Compact', subtitle: 'Tighter rows and gutters for high-density triage' },
 ];
 
 function isNaturalLanguagePrompt(raw: string): boolean {
@@ -93,6 +127,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
   const navigate = useNavigate();
   const { data: user } = useMe();
   const workspace = useWorkspace();
+  const { theme, resolved, setTheme, accent, setAccent, density, setDensity } = useTheme();
   const sections = user?.sections ?? [];
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -162,6 +197,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         group: 'Quick Actions',
         label: 'Home Cockpit',
         subtitle: 'Founder overview, Elephant AI bar, pipeline metrics, and quick actions',
+        shortcut: 'G H',
         keywords: 'home overview dashboard command center cockpit',
         to: '/',
         icon: Command,
@@ -169,15 +205,28 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
     }
 
     if (hasSection(sections, 'gtm.outreach')) {
-      quickActions.push({
-        id: 'action-outbound',
-        group: 'Quick Actions',
-        label: 'Start LinkedIn Autopilot',
-        subtitle: 'Review pending drafts, LinkedIn outreach sequences, and tone checks',
-        keywords: 'outbound approvals drafts email linkedin outreach autopilot outbox',
-        to: '/gtm/outbound',
-        icon: Send,
-      });
+      quickActions.push(
+        {
+          id: 'action-events',
+          group: 'Quick Actions',
+          label: 'Event Planning',
+          subtitle: 'Conferences, side events, attendee radar, and booth runsheets',
+          shortcut: 'G E',
+          keywords: 'events event planning conference attendee radar side event booth',
+          to: '/gtm/events',
+          icon: CalendarRange,
+        },
+        {
+          id: 'action-outbound',
+          group: 'Quick Actions',
+          label: 'Start LinkedIn Autopilot',
+          subtitle: 'Review pending drafts, LinkedIn outreach sequences, and tone checks',
+          shortcut: 'G O',
+          keywords: 'outbound approvals drafts email linkedin outreach autopilot outbox',
+          to: '/gtm/outbound',
+          icon: Send,
+        },
+      );
     }
 
     if (hasSection(sections, 'shares')) {
@@ -187,6 +236,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           group: 'Quick Actions',
           label: 'New E-Signature Agreement',
           subtitle: 'Send NDAs, MSAs, and agreements with native Elephant Sign',
+          shortcut: 'G S',
           keywords: 'sign contract nda msa envelope agreement esign signature',
           to: '/sign',
           icon: FilePenLine,
@@ -209,6 +259,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         group: 'Quick Actions',
         label: 'Build AI Landing Page',
         subtitle: 'Publish custom buyer landing pages with videos and booking links',
+        shortcut: 'G L',
         keywords: 'landings page microsite buyer room rain',
         to: '/landings',
         icon: Globe,
@@ -222,6 +273,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           group: 'Quick Actions',
           label: 'Contacts & Deals',
           subtitle: 'Manage accounts, contacts, and active pipeline deals',
+          shortcut: 'G C',
           keywords: 'crm pipeline deals companies contacts new deal',
           to: '/gtm/crm',
           icon: Kanban,
@@ -231,6 +283,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           group: 'Quick Actions',
           label: 'Messages',
           subtitle: 'Team channels, inline threads, and @Elephant AI',
+          shortcut: 'G M',
           keywords: 'chat messages channels deals wins dm new message channel',
           to: '/chat',
           icon: MessageSquare,
@@ -240,6 +293,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           group: 'Quick Actions',
           label: 'Docs',
           subtitle: 'Playbooks and briefs with runnable /prompt AI blocks and backlinks',
+          shortcut: 'G D',
           keywords: 'docs notes playbooks markdown prompt new doc',
           to: '/docs',
           icon: FileText,
@@ -249,6 +303,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           group: 'Quick Actions',
           label: 'Tasks',
           subtitle: 'List, Kanban board, timeline, and calendar time-blocking',
+          shortcut: 'G T',
           keywords: 'tasks kanban board todo timeline new task',
           to: '/tasks',
           icon: CheckSquare,
@@ -258,6 +313,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           group: 'Quick Actions',
           label: 'Calendar & Booking Links',
           subtitle: 'Weekly schedule, time-blocked tasks, and live booking links',
+          shortcut: 'G K',
           keywords: 'calendar schedule bookings meetings booking links',
           to: '/calendar',
           icon: Calendar,
@@ -271,6 +327,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         group: 'Quick Actions',
         label: 'Ask Elephant AI',
         subtitle: 'Route Rain playbooks, score accounts, and queue outreach drafts',
+        shortcut: 'G A',
         keywords: 'agent brief ai campaign run assistant',
         to: '/gtm/agent',
         icon: Bot,
@@ -283,6 +340,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         group: 'Quick Actions',
         label: 'Inbox',
         subtitle: 'Review prospect replies, objections, and meeting requests',
+        shortcut: 'G I',
         keywords: 'inbox replies threads interested objections',
         to: '/gtm/inbox',
         icon: Inbox,
@@ -330,6 +388,7 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
         group: 'Quick Actions',
         label: 'Videos & Proof Library',
         subtitle: 'Open customer proof videos, screenings, and deal rooms',
+        shortcut: 'G V',
         keywords: 'proof videos library screenings recordings reels',
         to: gtmRuntime ? '/library' : '/',
         icon: Clapperboard,
@@ -338,24 +397,54 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
 
     quickActions.push(
       {
+        id: 'action-quick-create',
+        group: 'Quick Actions',
+        label: 'Quick Create',
+        subtitle: 'Launch a new outreach sequence, event, deal, doc, or task',
+        shortcut: 'C',
+        keywords: 'create new launcher deal doc task event',
+        action: () => workspace.setCreateOpen(true),
+        icon: Plus,
+      },
+      {
         id: 'action-toggle-split',
         group: 'Quick Actions',
         label: workspace.splitRoute ? 'Close Split View' : 'Toggle Split View',
-        subtitle: 'View two Elephant workspaces side by side (Shortcut: \\)',
+        subtitle: 'View two Elephant workspaces side by side',
+        shortcut: '\\',
         keywords: 'split pane view tile window side by side',
-        badge: '\\',
         action: () => workspace.toggleSplit(),
         icon: Columns2,
+      },
+      {
+        id: 'action-toggle-inspector',
+        group: 'Quick Actions',
+        label: workspace.infoPanelOpen ? 'Close Workspace Inspector' : 'Open Workspace Inspector',
+        subtitle: 'Inspect entity backlinks and quick split destinations',
+        shortcut: ']',
+        keywords: 'inspector panel backlinks context sidebar right',
+        action: () => workspace.toggleInfoPanel(),
+        icon: PanelRight,
       },
       {
         id: 'action-toggle-focus',
         group: 'Quick Actions',
         label: workspace.focusMode ? 'Exit Focus Mode' : 'Enter Zen Focus Mode',
-        subtitle: 'Hide rail, sidebar, and inspector (Shortcut: Shift+Esc)',
+        subtitle: 'Hide navigation chrome for distraction-free focus',
+        shortcut: '⇧Esc',
         keywords: 'focus mode zen hide chrome fullscreen',
-        badge: 'Shift+Esc',
         action: () => workspace.toggleFocusMode(),
         icon: Maximize2,
+      },
+      {
+        id: 'action-shortcuts',
+        group: 'Quick Actions',
+        label: 'Keyboard Shortcuts',
+        subtitle: 'View all G+key navigation chords, workspace controls, and triage keys',
+        shortcut: '?',
+        keywords: 'keyboard shortcuts hotkeys chords help guide keybindings',
+        action: () => workspace.setShortcutsOpen(true),
+        icon: Keyboard,
       },
     );
 
@@ -500,6 +589,70 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       });
     }
 
+    const displayItems: PaletteItem[] = [
+      {
+        id: 'theme-mode-toggle',
+        group: 'Display & Theme',
+        label: resolved === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+        subtitle: `Currently using ${resolved} appearance (${theme})`,
+        badge: resolved === 'dark' ? 'Dark' : 'Light',
+        keywords: 'theme appearance light dark mode toggle color scheme',
+        action: () => setTheme(resolved === 'dark' ? 'light' : 'dark'),
+        icon: resolved === 'dark' ? Sun : Moon,
+      },
+      {
+        id: 'theme-mode-light',
+        group: 'Display & Theme',
+        label: 'Theme: Light',
+        subtitle: 'Warm stone light canvas with pure white hairline cards',
+        badge: theme === 'light' ? 'Active' : undefined,
+        keywords: 'theme appearance light mode warm stone',
+        action: () => setTheme('light'),
+        icon: Sun,
+      },
+      {
+        id: 'theme-mode-dark',
+        group: 'Display & Theme',
+        label: 'Theme: Dark',
+        subtitle: 'Warm charcoal dark surface palette',
+        badge: theme === 'dark' ? 'Active' : undefined,
+        keywords: 'theme appearance dark mode charcoal night',
+        action: () => setTheme('dark'),
+        icon: Moon,
+      },
+      {
+        id: 'theme-mode-system',
+        group: 'Display & Theme',
+        label: 'Theme: System',
+        subtitle: 'Match operating system appearance automatically',
+        badge: theme === 'system' ? 'Active' : undefined,
+        keywords: 'theme appearance system auto os preference',
+        action: () => setTheme('system'),
+        icon: Monitor,
+      },
+      ...ACCENT_PALETTE_OPTIONS.map((opt) => ({
+        id: `theme-accent-${opt.id}`,
+        group: 'Display & Theme' as const,
+        label: `Accent: ${opt.label}`,
+        subtitle: `Apply ${opt.label} primary accent across Elephant`,
+        badge: accent === opt.id ? 'Active' : undefined,
+        swatch: opt.swatch,
+        keywords: `accent color theme ${opt.label.toLowerCase()} ${opt.id}`,
+        action: () => setAccent(opt.id),
+        icon: Palette,
+      })),
+      ...DENSITY_PALETTE_OPTIONS.map((opt) => ({
+        id: `theme-density-${opt.id}`,
+        group: 'Display & Theme' as const,
+        label: `Density: ${opt.label}`,
+        subtitle: opt.subtitle,
+        badge: density === opt.id ? 'Active' : undefined,
+        keywords: `density spacing layout ${opt.label.toLowerCase()} rows`,
+        action: () => setDensity(opt.id),
+        icon: SlidersHorizontal,
+      })),
+    ];
+
     return [
       ...aiActions,
       ...quickActions,
@@ -509,15 +662,23 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
       ...docTaskItems,
       ...envelopeLandingItems,
       ...skillItems,
+      ...displayItems,
     ];
   }, [
+    accent,
     companiesQuery.data,
     contactsQuery.data,
+    density,
     gtmRuntime,
     mentionsQuery.data,
     query,
+    resolved,
     sections,
+    setAccent,
+    setDensity,
+    setTheme,
     skillsQuery.data,
+    theme,
     workspace,
   ]);
 
@@ -584,15 +745,15 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         hideClose
-        className="max-w-xl gap-0 overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-pop sm:p-0"
+        className="max-w-xl gap-0 overflow-hidden rounded-[12px] border border-border bg-card p-0 shadow-pop sm:p-0"
       >
         <DialogTitle className="sr-only">Command palette</DialogTitle>
         <DialogDescription className="sr-only">
-          Jump to an Elephant workspace, channel, doc, task, company, contact, agreement, or ask Elephant AI.
+          Jump to an Elephant workspace, channel, doc, task, company, contact, agreement, adjust theme, or ask Elephant AI.
         </DialogDescription>
 
-        <div className="flex items-center gap-3 border-b border-border px-4 py-3.5">
-          <Search className="size-4 shrink-0 text-ardoise dark:text-muted-foreground" aria-hidden="true" />
+        <div className="flex items-center gap-2.5 border-b border-border px-4 py-3">
+          <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <input
             ref={inputRef}
             type="text"
@@ -607,35 +768,34 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
               setActiveIndex(0);
             }}
             onKeyDown={onInputKeyDown}
-            placeholder="Jump anywhere, search @entities, or ask Elephant AI..."
-            className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-ardoise focus:outline-none dark:placeholder:text-muted-foreground"
+            placeholder="Jump anywhere, switch theme, search @entities, or ask Elephant AI..."
+            className="min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
-          <kbd className="rounded-md border border-border bg-bruine/70 px-1.5 py-0.5 font-mono text-[10px] font-medium text-ardoise dark:bg-muted dark:text-muted-foreground">
-            ESC
-          </kbd>
+          <kbd className="studio-kbd">ESC</kbd>
         </div>
 
         <div
           id="elephant-command-list"
           role="listbox"
           aria-label="Command results"
-          className="max-h-[26rem] overflow-y-auto p-2"
+          className="max-h-[26rem] overflow-y-auto p-1.5"
         >
           {grouped.length === 0 ? (
-            <div className="px-4 py-10 text-center text-sm text-ardoise dark:text-muted-foreground">
+            <div className="px-4 py-10 text-center text-[13px] text-muted-foreground">
               No matching workspaces or records. Type a longer prompt to ask Elephant AI.
             </div>
           ) : (
-            <div className="grid gap-3">
+            <div className="grid gap-2">
               {grouped.map(({ group, entries }) => (
-                <div key={group} className="grid gap-1">
-                  <p className="px-3 pt-1 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+                <div key={group} className="grid gap-0.5">
+                  <p className="px-2.5 pb-0.5 pt-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                     {group}
                   </p>
                   <div className="grid gap-0.5">
                     {entries.map(({ item, index }) => {
                       const Icon = item.icon;
                       const isActive = index === safeActiveIndex;
+                      const shortcutParts = item.shortcut ? item.shortcut.split(' ') : [];
                       return (
                         <button
                           key={item.id}
@@ -645,54 +805,58 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
                           onMouseEnter={() => setActiveIndex(index)}
                           onClick={() => selectItem(item)}
                           className={cn(
-                            'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors',
+                            'flex w-full items-center gap-2.5 rounded-[7px] px-2.5 py-2 text-left transition-colors',
                             isActive
-                              ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
-                              : 'text-foreground hover:bg-bruine/70 dark:hover:bg-muted',
+                              ? 'bg-surface-subtle text-heading shadow-[inset_0_0_0_1px_var(--border-strong)]'
+                              : 'text-foreground hover:bg-surface-subtle/70',
                           )}
                         >
-                          <Icon
-                            aria-hidden="true"
+                          <span
                             className={cn(
-                              'size-4 shrink-0',
+                              'inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] border transition-colors',
                               isActive
-                                ? 'text-pousse dark:text-averse'
-                                : 'text-ardoise dark:text-muted-foreground',
+                                ? 'border-border-strong bg-card text-heading'
+                                : 'border-border bg-surface-subtle/70 text-muted-foreground',
                             )}
-                          />
+                          >
+                            {item.swatch ? (
+                              <span
+                                className="size-3 rounded-full ring-1 ring-black/10"
+                                style={{ backgroundColor: item.swatch }}
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Icon aria-hidden="true" className="size-3.5" />
+                            )}
+                          </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium">
+                            <span className="block truncate text-[13px] font-medium text-heading">
                               {item.label}
                             </span>
                             {item.subtitle ? (
-                              <span
-                                className={cn(
-                                  'block truncate text-xs',
-                                  isActive
-                                    ? 'text-white/75 dark:text-averse/80'
-                                    : 'text-ardoise dark:text-muted-foreground',
-                                )}
-                              >
+                              <span className="block truncate text-[11.5px] text-muted-foreground">
                                 {item.subtitle}
                               </span>
                             ) : null}
                           </span>
                           {item.badge ? (
-                            <span
-                              className={cn(
-                                'shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-medium',
-                                isActive
-                                  ? 'bg-white/15 text-pousse dark:bg-averse/15 dark:text-averse'
-                                  : 'bg-bruine text-averse dark:bg-muted dark:text-foreground',
-                              )}
-                            >
+                            <span className="shrink-0 rounded-[5px] border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
                               {item.badge}
+                            </span>
+                          ) : null}
+                          {shortcutParts.length > 0 ? (
+                            <span className="inline-flex shrink-0 items-center gap-1">
+                              {shortcutParts.map((part) => (
+                                <kbd key={part} className="studio-kbd !h-[18px] !min-w-[18px] !px-1 !text-[10px]">
+                                  {part}
+                                </kbd>
+                              ))}
                             </span>
                           ) : null}
                           <ArrowRight
                             aria-hidden="true"
                             className={cn(
-                              'size-3.5 shrink-0 transition-opacity',
+                              'size-3.5 shrink-0 text-muted-foreground transition-opacity',
                               isActive ? 'opacity-100' : 'opacity-0',
                             )}
                           />
@@ -706,13 +870,17 @@ export function CommandPalette({ open, onOpenChange, gtmRuntime }: CommandPalett
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-border bg-bruine/45 px-4 py-2 font-mono text-[11px] text-ardoise dark:bg-muted/40 dark:text-muted-foreground">
-          <div className="flex items-center gap-3">
-            <span>Up/Down Navigate</span>
-            <span>Enter Open</span>
+        <div className="flex items-center justify-between border-t border-border bg-surface-subtle/60 px-4 py-2 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-3 font-mono">
+            <span>↑↓ Navigate</span>
+            <span>↵ Open</span>
             <span>Esc Close</span>
           </div>
-          {isLoadingRecords ? <span>Syncing workspace...</span> : <span>{filteredItems.length} results</span>}
+          {isLoadingRecords ? (
+            <span className="font-mono">Syncing workspace...</span>
+          ) : (
+            <span className="font-mono tabular-nums">{filteredItems.length} results</span>
+          )}
         </div>
       </DialogContent>
     </Dialog>

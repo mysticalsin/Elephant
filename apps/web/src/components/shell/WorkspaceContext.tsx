@@ -4,10 +4,11 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
-import { useLocation } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 
 export interface InspectorTarget {
   kind: string;
@@ -15,6 +16,8 @@ export interface InspectorTarget {
   label: string;
   href?: string | undefined;
 }
+
+export type PendingChord = 'g' | null;
 
 export interface WorkspaceContextValue {
   sidebarOpen: boolean;
@@ -42,12 +45,38 @@ export interface WorkspaceContextValue {
   setCreateOpen: (open: boolean) => void;
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
+  shortcutsOpen: boolean;
+  setShortcutsOpen: (open: boolean) => void;
+  pendingChord: PendingChord;
+  pinnedRoutes: string[];
+  togglePinRoute: (route: string) => void;
+  isPinned: (route: string) => boolean;
   openLmStudio: () => void;
 }
+
+export const PINNED_ROUTES_KEY = 'elephant-pinned-routes';
+const CHORD_TIMEOUT_MS = 900;
+
+export const GO_CHORD_ROUTES: Readonly<Record<string, string>> = {
+  h: '/',
+  m: '/chat',
+  i: '/gtm/inbox',
+  k: '/calendar',
+  d: '/docs',
+  t: '/tasks',
+  o: '/gtm/outbound',
+  c: '/gtm/crm',
+  e: '/gtm/events',
+  l: '/landings',
+  a: '/gtm/agent',
+  s: '/sign',
+  v: '/library',
+};
 
 export const SUPPORTED_SPLIT_ROUTES = [
   '/chat',
   '/gtm/crm',
+  '/gtm/events',
   '/sign',
   '/landings',
   '/docs',
@@ -64,6 +93,7 @@ export const SUPPORTED_SPLIT_ROUTES = [
 export function normalizeSplitRoute(raw: string): string {
   const pathOnly = (raw.split(/[?#]/)[0] ?? raw).trim();
   if (pathOnly === '/gtm/crm' || pathOnly.startsWith('/gtm/crm/')) return '/gtm/crm';
+  if (pathOnly === '/gtm/events' || pathOnly.startsWith('/gtm/events/')) return '/gtm/events';
   if (pathOnly === '/chat' || pathOnly.startsWith('/chat/')) return '/chat';
   if (pathOnly === '/docs' || pathOnly.startsWith('/docs/')) return '/docs';
   if (pathOnly === '/tasks' || pathOnly.startsWith('/tasks/')) return '/tasks';
@@ -84,6 +114,7 @@ export function normalizeSplitRoute(raw: string): string {
 function defaultCompanionFor(pathname: string): string {
   if (pathname.startsWith('/chat')) return '/gtm/crm';
   if (pathname.startsWith('/gtm/crm')) return '/chat';
+  if (pathname.startsWith('/gtm/events')) return '/gtm/crm';
   if (pathname.startsWith('/docs')) return '/tasks';
   if (pathname.startsWith('/tasks')) return '/calendar';
   if (pathname.startsWith('/calendar')) return '/tasks';
@@ -91,6 +122,41 @@ function defaultCompanionFor(pathname: string): string {
   if (pathname.startsWith('/landings')) return '/library';
   if (pathname.startsWith('/gtm/outbound')) return '/gtm/inbox';
   return '/chat';
+}
+
+function normalizePinRoute(raw: string): string {
+  const pathOnly = (raw.split(/[?#]/)[0] ?? raw).trim();
+  if (!pathOnly || pathOnly === '/') return '/';
+  return pathOnly.replace(/\/+$/, '');
+}
+
+function readPinnedRoutes(): string[] {
+  try {
+    const raw = localStorage.getItem(PINNED_ROUTES_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of parsed) {
+      if (typeof item !== 'string' || !item.startsWith('/')) continue;
+      const normalized = normalizePinRoute(item);
+      if (seen.has(normalized)) continue;
+      seen.add(normalized);
+      out.push(normalized);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function writePinnedRoutes(routes: readonly string[]): void {
+  try {
+    localStorage.setItem(PINNED_ROUTES_KEY, JSON.stringify(routes));
+  } catch {
+    /* storage blocked: pinned routes remain active for this session */
+  }
 }
 
 function clampRatio(value: number): number {
@@ -143,6 +209,12 @@ const FALLBACK_CONTEXT: WorkspaceContextValue = {
   setCreateOpen: () => undefined,
   paletteOpen: false,
   setPaletteOpen: () => undefined,
+  shortcutsOpen: false,
+  setShortcutsOpen: () => undefined,
+  pendingChord: null,
+  pinnedRoutes: [],
+  togglePinRoute: () => undefined,
+  isPinned: () => false,
   openLmStudio: dispatchOpenLmStudio,
 };
 
@@ -150,6 +222,7 @@ const WorkspaceContext = createContext<WorkspaceContextValue>(FALLBACK_CONTEXT);
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [splitRoute, setSplitRouteState] = useState<string | null>(null);
   const [splitRatio, setSplitRatioState] = useState(0.5);
@@ -159,6 +232,43 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [inspectorTarget, setInspectorTarget] = useState<InspectorTarget | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [pendingChord, setPendingChord] = useState<PendingChord>(null);
+  const [pinnedRoutes, setPinnedRoutes] = useState<string[]>(readPinnedRoutes);
+
+  const pendingChordRef = useRef<PendingChord>(null);
+  const chordTimerRef = useRef<number | null>(null);
+
+  const clearPendingChord = useCallback(() => {
+    if (chordTimerRef.current !== null) {
+      window.clearTimeout(chordTimerRef.current);
+      chordTimerRef.current = null;
+    }
+    pendingChordRef.current = null;
+    setPendingChord(null);
+  }, []);
+
+  const armGoChord = useCallback(() => {
+    if (chordTimerRef.current !== null) {
+      window.clearTimeout(chordTimerRef.current);
+    }
+    pendingChordRef.current = 'g';
+    setPendingChord('g');
+    chordTimerRef.current = window.setTimeout(() => {
+      chordTimerRef.current = null;
+      pendingChordRef.current = null;
+      setPendingChord(null);
+    }, CHORD_TIMEOUT_MS);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (chordTimerRef.current !== null) {
+        window.clearTimeout(chordTimerRef.current);
+        chordTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const toggleSidebar = useCallback(() => {
     setSidebarOpen((prev) => !prev);
@@ -214,6 +324,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setInfoPanelOpen(true);
   }, []);
 
+  const togglePinRoute = useCallback((route: string) => {
+    const normalized = normalizePinRoute(route);
+    setPinnedRoutes((prev) => {
+      const next = prev.includes(normalized)
+        ? prev.filter((item) => item !== normalized)
+        : [...prev, normalized];
+      writePinnedRoutes(next);
+      return next;
+    });
+  }, []);
+
+  const isPinned = useCallback(
+    (route: string) => pinnedRoutes.includes(normalizePinRoute(route)),
+    [pinnedRoutes],
+  );
+
   const openLmStudio = useCallback(() => {
     dispatchOpenLmStudio();
   }, []);
@@ -225,7 +351,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       // Cmd/Ctrl + K: Universal Command Palette
       if ((event.metaKey || event.ctrlKey) && !event.altKey && keyLower === 'k') {
         event.preventDefault();
+        clearPendingChord();
         setCreateOpen(false);
+        setShortcutsOpen(false);
         setPaletteOpen((prev) => !prev);
         return;
       }
@@ -233,6 +361,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       // Cmd/Ctrl + .: Toggle Sidebar
       if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key === '.') {
         event.preventDefault();
+        clearPendingChord();
         setSidebarOpen((prev) => !prev);
         return;
       }
@@ -240,18 +369,52 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       // Shift + Escape: Toggle Focus Mode
       if (event.shiftKey && event.key === 'Escape' && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
+        clearPendingChord();
         setFocusMode((prev) => !prev);
         return;
       }
 
-      // Bare single-key Macro shortcuts ignore inputs, modified keys, and active dialogs
+      // Bare single-key Elephant shortcuts ignore inputs and modifier chords
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (isEditableTarget(event.target)) return;
+
+      // Active G + key chord navigation
+      if (pendingChordRef.current === 'g') {
+        clearPendingChord();
+        if (event.key === 'Escape') {
+          return;
+        }
+        const destination = !event.shiftKey ? GO_CHORD_ROUTES[keyLower] : undefined;
+        if (destination) {
+          event.preventDefault();
+          void navigate(destination);
+        }
+        return;
+      }
+
+      // ?: Toggle Keyboard Shortcuts Modal
+      if (event.key === '?') {
+        if (hasOpenModalDialog() && !shortcutsOpen) return;
+        event.preventDefault();
+        setCreateOpen(false);
+        setPaletteOpen(false);
+        setShortcutsOpen((prev) => !prev);
+        return;
+      }
+
+      // G: Start navigation chord (900ms window)
+      if (keyLower === 'g' && !event.shiftKey) {
+        if (hasOpenModalDialog()) return;
+        event.preventDefault();
+        armGoChord();
+        return;
+      }
 
       if (keyLower === 'c' && !event.shiftKey) {
         if (hasOpenModalDialog() && !createOpen) return;
         event.preventDefault();
         setPaletteOpen(false);
+        setShortcutsOpen(false);
         setCreateOpen((prev) => !prev);
         return;
       }
@@ -272,7 +435,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [createOpen, toggleSplit]);
+  }, [armGoChord, clearPendingChord, createOpen, navigate, shortcutsOpen, toggleSplit]);
 
   const value = useMemo<WorkspaceContextValue>(
     () => ({
@@ -301,6 +464,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setCreateOpen,
       paletteOpen,
       setPaletteOpen,
+      shortcutsOpen,
+      setShortcutsOpen,
+      pendingChord,
+      pinnedRoutes,
+      togglePinRoute,
+      isPinned,
       openLmStudio,
     }),
     [
@@ -311,16 +480,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       infoPanelOpen,
       inspectEntity,
       inspectorTarget,
+      isPinned,
       openLmStudio,
       openSplit,
       paletteOpen,
+      pendingChord,
+      pinnedRoutes,
       setSplitRatio,
       setSplitRoute,
+      shortcutsOpen,
       sidebarOpen,
       splitRatio,
       splitRoute,
       toggleFocusMode,
       toggleInfoPanel,
+      togglePinRoute,
       toggleSidebar,
       toggleSplit,
     ],

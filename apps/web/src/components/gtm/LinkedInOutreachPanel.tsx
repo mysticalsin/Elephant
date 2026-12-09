@@ -4,7 +4,6 @@ import {
   ArrowRightLeft,
   Calendar,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -250,74 +249,36 @@ function EnrollmentStatusPill({
   status: LinkedinAutopilotEnrollment['status'];
   step: number;
 }) {
-  const styles: Record<
-    LinkedinAutopilotEnrollment['status'],
-    { label: string; className: string }
-  > = {
-    queued: {
-      label: `Ready for Step ${step}`,
-      className: 'bg-eclaircie-soft text-averse',
-    },
-    in_progress: {
-      label: `Sending Step ${step}`,
-      className: 'bg-eclaircie text-averse',
-    },
-    waiting_delay: {
-      label: `Waiting Step ${step}`,
-      className: 'bg-bruine text-averse dark:bg-muted dark:text-foreground',
-    },
-    replied: {
-      label: 'Replied',
-      className: 'bg-pousse text-averse',
-    },
-    completed: {
-      label: 'Completed',
-      className: 'bg-pousse-soft text-averse',
-    },
-    paused: {
-      label: 'Paused',
-      className: 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
-    },
-    failed: {
-      label: 'Needs Attention',
-      className: 'bg-danger-soft text-danger',
-    },
+  const styles: Record<LinkedinAutopilotEnrollment['status'], { label: string; dot: string }> = {
+    queued: { label: `Ready for Step ${step}`, dot: 'var(--studio-amber)' },
+    in_progress: { label: `Sending Step ${step}`, dot: 'var(--studio-orange)' },
+    waiting_delay: { label: `Waiting Step ${step}`, dot: 'var(--studio-blue)' },
+    replied: { label: 'Replied', dot: 'var(--studio-green)' },
+    completed: { label: 'Completed', dot: 'var(--studio-teal)' },
+    paused: { label: 'Paused', dot: 'var(--studio-gray)' },
+    failed: { label: 'Needs Attention', dot: 'var(--studio-red)' },
   };
   const cfg = styles[status] ?? styles.queued;
   return (
-    <span
-      className={cn(
-        'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
-        cfg.className,
-      )}
-    >
+    <span className="studio-pill text-[11px]">
+      <span className="studio-pill-dot" style={{ background: cfg.dot }} aria-hidden="true" />
       {cfg.label}
     </span>
   );
 }
 
 function RelationshipPill({ relationship }: { relationship: LinkedinRelationship }) {
-  const styles: Record<LinkedinRelationship, { label: string; className: string }> = {
-    connected: { label: '1st Connection', className: 'bg-pousse-soft text-averse' },
-    pending: { label: 'Invite Pending', className: 'bg-eclaircie-soft text-averse' },
-    none: {
-      label: 'Not Connected',
-      className: 'bg-bruine text-averse dark:bg-muted dark:text-foreground',
-    },
-    not_found: { label: 'Not Found', className: 'bg-danger-soft text-danger' },
-    unknown: {
-      label: 'New Prospect',
-      className: 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
-    },
+  const styles: Record<LinkedinRelationship, { label: string; dot: string }> = {
+    connected: { label: '1st Connection', dot: 'var(--studio-green)' },
+    pending: { label: 'Invite Pending', dot: 'var(--studio-amber)' },
+    none: { label: 'Not Connected', dot: 'var(--studio-gray)' },
+    not_found: { label: 'Not Found', dot: 'var(--studio-red)' },
+    unknown: { label: 'New Prospect', dot: 'var(--studio-blue)' },
   };
   const cfg = styles[relationship] ?? styles.unknown;
   return (
-    <span
-      className={cn(
-        'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold',
-        cfg.className,
-      )}
-    >
+    <span className="studio-pill text-[10.5px]">
+      <span className="studio-pill-dot" style={{ background: cfg.dot }} aria-hidden="true" />
       {cfg.label}
     </span>
   );
@@ -330,44 +291,28 @@ function DeliveryPill({
   status: LinkedinMessage['delivery_status'] | LinkedinBridgeJob['status'];
   isFallback?: boolean | undefined;
 }) {
-  const map: Record<string, { label: string; className: string }> = {
-    delivered: { label: 'Delivered', className: 'bg-pousse-soft text-averse' },
-    sent: { label: 'Sent', className: 'bg-pousse-soft text-averse' },
-    completed: { label: 'Done', className: 'bg-pousse-soft text-averse' },
-    queued: {
-      label: 'Queued',
-      className: 'bg-bruine text-averse dark:bg-muted dark:text-foreground',
-    },
-    leased: { label: 'Sending now', className: 'bg-eclaircie-soft text-averse' },
-    fallback_queued: { label: 'Auto-converted to Invite', className: 'bg-eclaircie text-averse' },
-    fallback_superseded: {
-      label: 'Auto-converted to Invite',
-      className: 'bg-eclaircie text-averse',
-    },
-    failed: { label: 'Needs Retry', className: 'bg-danger-soft text-danger' },
-    withdrawn: {
-      label: 'Cancelled',
-      className: 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
-    },
-    cancelled: {
-      label: 'Cancelled',
-      className: 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
-    },
+  const map: Record<string, { label: string; dot: string }> = {
+    delivered: { label: 'Delivered', dot: 'var(--studio-green)' },
+    sent: { label: 'Sent', dot: 'var(--studio-green)' },
+    completed: { label: 'Done', dot: 'var(--studio-green)' },
+    queued: { label: 'Queued', dot: 'var(--studio-blue)' },
+    leased: { label: 'Sending now', dot: 'var(--studio-amber)' },
+    fallback_queued: { label: 'Auto-converted to Invite', dot: 'var(--studio-orange)' },
+    fallback_superseded: { label: 'Auto-converted to Invite', dot: 'var(--studio-orange)' },
+    failed: { label: 'Needs Retry', dot: 'var(--studio-red)' },
+    withdrawn: { label: 'Cancelled', dot: 'var(--studio-gray)' },
+    cancelled: { label: 'Cancelled', dot: 'var(--studio-gray)' },
   };
-  const cfg = map[status] ?? { label: status, className: 'bg-bruine text-averse' };
+  const cfg = map[status] ?? { label: status, dot: 'var(--studio-gray)' };
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
-      <span
-        className={cn(
-          'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold',
-          cfg.className,
-        )}
-      >
+      <span className="studio-pill text-[10.5px]">
+        <span className="studio-pill-dot" style={{ background: cfg.dot }} aria-hidden="true" />
         {cfg.label}
       </span>
       {isFallback ? (
-        <span className="inline-flex items-center gap-1 rounded-full bg-eclaircie px-2 py-0.5 text-[10px] font-semibold text-averse">
-          <ArrowRightLeft className="size-2.5" aria-hidden="true" />
+        <span className="studio-pill text-[10.5px]">
+          <ArrowRightLeft className="size-2.5 text-muted-foreground" aria-hidden="true" />
           Connect Request
         </span>
       ) : null}
@@ -1051,13 +996,19 @@ export function LinkedInOutreachPanel({
 
   const candidates = candidatesQuery.data?.candidates ?? [];
   const jobs = jobsQuery.data?.jobs ?? [];
+  const invitesToday = status?.usage?.invites_today ?? 0;
+  const inviteLimit = status?.usage?.daily_invite_limit ?? 20;
+  const dmsToday = status?.usage?.dms_today ?? 0;
+  const dmLimit = status?.usage?.daily_dm_limit ?? 40;
+  const invitePct = Math.min(100, Math.round((invitesToday / Math.max(1, inviteLimit)) * 100));
+  const dmPct = Math.min(100, Math.round((dmsToday / Math.max(1, dmLimit)) * 100));
 
   return (
-    <div className="space-y-6">
-      {/* Standalone section switcher when not hosted inside outbound.tsx tabs */}
+    <div className="space-y-4">
+      {/* Standalone section switcher & safety meter bar when not hosted inside outbound.tsx tabs */}
       {!controlled ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3 shadow-(--shadow-card)">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="studio-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="studio-seg" role="group" aria-label="LinkedIn workspace sections">
             {(
               [
                 ['autopilot', 'Automatic Reach-Out'],
@@ -1068,40 +1019,70 @@ export function LinkedInOutreachPanel({
               <button
                 key={key}
                 type="button"
+                data-active={activeSection === key ? 'true' : 'false'}
                 onClick={() => goToSection(key)}
-                className={cn(
-                  'rounded-full px-4 py-2 text-xs font-semibold transition-colors',
-                  activeSection === key
-                    ? 'bg-averse text-white'
-                    : 'bg-bruine/70 text-averse hover:bg-bruine dark:bg-muted dark:text-foreground',
-                )}
+                className="studio-seg-btn"
               >
                 {label}
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-2 text-xs">
-            <span
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold',
-                isConnected
-                  ? 'bg-pousse-soft text-averse'
-                  : 'bg-eclaircie-soft text-averse',
-              )}
-            >
+
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="studio-pill">
               <span
-                className={cn(
-                  'size-2 rounded-full',
-                  isConnected ? 'bg-averse' : 'bg-eclaircie',
-                )}
+                className="studio-pill-dot"
+                style={{
+                  background: isConnected ? 'var(--studio-green)' : 'var(--studio-amber)',
+                }}
+                aria-hidden="true"
               />
               {isConnected ? 'Connected' : '2-Min Setup Needed'}
             </span>
-            <span className="font-mono text-muted-foreground">
-              {status?.usage?.invites_today ?? 0}/{status?.usage?.daily_invite_limit ?? 20} invites
-              {' · '}
-              {status?.usage?.dms_today ?? 0}/{status?.usage?.daily_dm_limit ?? 40} messages
-            </span>
+
+            <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[11px] tabular-nums text-foreground">
+                  {invitesToday}/{inviteLimit} invites
+                </span>
+                <div className="h-1.5 w-14 overflow-hidden rounded-full bg-surface-subtle">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${invitePct}%`,
+                      background:
+                        invitePct >= 90
+                          ? 'var(--studio-red)'
+                          : invitePct >= 70
+                            ? 'var(--studio-amber)'
+                            : 'var(--primary)',
+                    }}
+                  />
+                </div>
+              </div>
+              <span className="text-border" aria-hidden="true">
+                |
+              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[11px] tabular-nums text-foreground">
+                  {dmsToday}/{dmLimit} messages
+                </span>
+                <div className="h-1.5 w-14 overflow-hidden rounded-full bg-surface-subtle">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${dmPct}%`,
+                      background:
+                        dmPct >= 90
+                          ? 'var(--studio-red)'
+                          : dmPct >= 70
+                            ? 'var(--studio-amber)'
+                            : 'var(--studio-teal)',
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       ) : null}
@@ -1110,17 +1091,12 @@ export function LinkedInOutreachPanel({
       {/* SECTION 1: AUTOMATIC REACH-OUT (AUTOPILOT SEQUENCES)                */}
       {/* =================================================================== */}
       {activeSection === 'autopilot' ? (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {/* Gentle Setup Nudge when not yet connected */}
           {!isConnected && !statusQuery.isLoading ? (
-            <div
-              className={cn(
-                'flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-eclaircie/50 bg-eclaircie-soft/60 px-4 text-xs text-averse',
-                controlled ? 'py-2' : 'py-3',
-              )}
-            >
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[8px] border border-warning-text/25 bg-warning-soft/55 px-4 py-2.5 text-xs text-heading">
               <div className="flex min-w-0 items-center gap-2">
-                <Puzzle className="size-4 shrink-0 text-averse" aria-hidden="true" />
+                <Puzzle className="size-4 shrink-0 text-warning-text" aria-hidden="true" />
                 <span className={controlled ? 'truncate sm:whitespace-normal' : undefined}>
                   <strong>Connect your Chrome extension to send live on LinkedIn.</strong> Build
                   sequences and enroll prospects now, then connect in 2 minutes.
@@ -1131,61 +1107,53 @@ export function LinkedInOutreachPanel({
                   <a
                     href={downloadExtensionZipUrl()}
                     download="elephant-linkedin-sync-extension.zip"
-                    className="inline-flex items-center gap-1.5 rounded-full bg-averse px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                    className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(28,25,20,0.05)] transition-colors hover:bg-surface-subtle"
                   >
-                    <Download className="size-3.5" aria-hidden="true" />
+                    <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
                     Download Extension (.zip)
                   </a>
                 ) : null}
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => goToSection('setup')}
-                >
+                <Button size="sm" variant="secondary" onClick={() => goToSection('setup')}>
                   Open 3-Step Setup →
                 </Button>
               </div>
             </div>
           ) : null}
 
-          <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+          <div className="grid gap-4 xl:grid-cols-[316px_minmax(0,1fr)]">
             {/* Left Column: Sequence Cards */}
-            <aside className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
+            <aside className="studio-panel flex flex-col overflow-hidden bg-surface-side/50">
+              <div className="flex items-center justify-between gap-2 border-b border-border bg-card px-3.5 py-3">
                 <div>
-                  <h2 className="text-sm font-bold text-heading">Your Sequences</h2>
-                  <p className="text-xs text-muted-foreground">
+                  <h2 className="text-[13.5px] font-semibold text-heading">Your Sequences</h2>
+                  <p className="text-[11px] text-muted-foreground">
                     Toggle Autopilot ON to reach out automatically
                   </p>
                 </div>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => setNewModalOpen(true)}
-                >
+                <Button size="sm" variant="primary" onClick={() => setNewModalOpen(true)}>
                   <Plus className="size-3.5" aria-hidden="true" />
                   New Sequence
                 </Button>
               </div>
 
-              {autopilotQuery.isLoading ? (
-                <div className="rounded-2xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">
-                  Loading sequences...
-                </div>
-              ) : campaigns.length === 0 ? (
-                <div className="space-y-3 rounded-2xl border border-dashed border-border bg-card p-6 text-center">
-                  <p className="text-sm font-semibold text-heading">No sequences yet</p>
-                  <p className="text-xs text-muted-foreground">
-                    Create your first Automatic Reach-Out sequence in seconds.
-                  </p>
-                  <Button size="sm" variant="primary" onClick={() => setNewModalOpen(true)}>
-                    <Plus className="size-3.5" aria-hidden="true" />
-                    New Sequence
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {campaigns.map((camp) => {
+              <div className="space-y-2 p-2.5">
+                {autopilotQuery.isLoading ? (
+                  <div className="rounded-[8px] border border-border bg-card p-6 text-center text-xs text-muted-foreground">
+                    Loading sequences...
+                  </div>
+                ) : campaigns.length === 0 ? (
+                  <div className="space-y-3 rounded-[8px] border border-dashed border-border bg-card p-6 text-center">
+                    <p className="text-sm font-semibold text-heading">No sequences yet</p>
+                    <p className="text-xs text-muted-foreground">
+                      Create your first Automatic Reach-Out sequence in seconds.
+                    </p>
+                    <Button size="sm" variant="primary" onClick={() => setNewModalOpen(true)}>
+                      <Plus className="size-3.5" aria-hidden="true" />
+                      New Sequence
+                    </Button>
+                  </div>
+                ) : (
+                  campaigns.map((camp) => {
                     const selected = activeCampaign?.id === camp.id;
                     const isActive = camp.status === 'active';
                     const displayTitle = formatSequenceTitle(camp.name);
@@ -1202,26 +1170,29 @@ export function LinkedInOutreachPanel({
                           }
                         }}
                         className={cn(
-                          'cursor-pointer space-y-3 rounded-2xl border p-4 transition-all',
+                          'cursor-pointer space-y-2.5 rounded-[8px] border p-3.5 transition-colors',
                           selected
-                            ? 'border-averse bg-card shadow-(--shadow-card) ring-1 ring-averse/15'
-                            : 'border-border bg-card/70 hover:border-averse/40 hover:bg-card',
+                            ? 'border-primary bg-card shadow-[0_1px_2px_rgba(28,25,20,0.05)] ring-1 ring-primary/15'
+                            : 'border-border bg-card/70 hover:border-border-strong hover:bg-card',
                         )}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="line-clamp-2 text-sm font-semibold leading-snug text-heading">
+                            <p className="line-clamp-2 text-[13px] font-semibold leading-snug text-heading">
                               {displayTitle}
                             </p>
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                              <span
-                                className={cn(
-                                  'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold',
-                                  camp.mode === 'autopilot'
-                                    ? 'bg-pousse-soft text-averse'
-                                    : 'bg-bruine text-averse dark:bg-muted dark:text-foreground',
-                                )}
-                              >
+                              <span className="studio-pill text-[10.5px]">
+                                <span
+                                  className="studio-pill-dot"
+                                  style={{
+                                    background:
+                                      camp.mode === 'autopilot'
+                                        ? 'var(--studio-green)'
+                                        : 'var(--studio-blue)',
+                                  }}
+                                  aria-hidden="true"
+                                />
                                 {camp.mode === 'autopilot' ? 'Autopilot' : 'Review First'}
                               </span>
                               <span className="text-[11px] text-muted-foreground">
@@ -1240,27 +1211,27 @@ export function LinkedInOutreachPanel({
                                 void handleToggleCampaignStatus(camp, checked)
                               }
                             />
-                            <span className="text-[10px] font-semibold text-muted-foreground">
+                            <span className="font-mono text-[10px] font-medium text-muted-foreground">
                               {isActive ? 'ON' : 'Paused'}
                             </span>
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2 rounded-xl bg-bruine/55 px-2.5 py-2 text-center dark:bg-muted/40">
+                        <div className="grid grid-cols-3 divide-x divide-border rounded-[6px] border border-border bg-surface-subtle/50 py-1.5 text-center">
                           <div>
-                            <div className="font-mono text-sm font-bold text-heading">
+                            <div className="font-mono text-xs font-semibold tabular-nums text-heading">
                               {camp.stats.enrolled}
                             </div>
                             <div className="text-[10px] text-muted-foreground">Enrolled</div>
                           </div>
                           <div>
-                            <div className="font-mono text-sm font-bold text-heading">
+                            <div className="font-mono text-xs font-semibold tabular-nums text-heading">
                               {camp.stats.sent}
                             </div>
                             <div className="text-[10px] text-muted-foreground">Sent</div>
                           </div>
                           <div>
-                            <div className="font-mono text-sm font-bold text-heading">
+                            <div className="font-mono text-xs font-semibold tabular-nums text-heading">
                               {camp.stats.replied}
                             </div>
                             <div className="text-[10px] text-muted-foreground">Replied</div>
@@ -1268,36 +1239,38 @@ export function LinkedInOutreachPanel({
                         </div>
                       </div>
                     );
-                  })}
-                </div>
-              )}
+                  })
+                )}
+              </div>
             </aside>
 
             {/* Right Column: Selected Sequence Workspace */}
             {activeCampaign ? (
-              <div className="space-y-5">
+              <div className="space-y-4">
                 {/* Campaign Header + Primary Actions */}
-                <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+                <section className="studio-panel space-y-4 p-5">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={cn(
-                            'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
-                            activeCampaign.status === 'active'
-                              ? 'bg-pousse text-averse'
-                              : 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
-                          )}
-                        >
-                          <Zap className="size-3" aria-hidden="true" />
+                        <span className="studio-pill">
+                          <span
+                            className="studio-pill-dot"
+                            style={{
+                              background:
+                                activeCampaign.status === 'active'
+                                  ? 'var(--studio-green)'
+                                  : 'var(--studio-gray)',
+                            }}
+                            aria-hidden="true"
+                          />
                           {activeCampaign.status === 'active' ? 'Autopilot Active' : 'Paused'}
                         </span>
-                        <span className="text-xs text-muted-foreground">
+                        <span className="font-mono text-xs tabular-nums text-muted-foreground">
                           {activeCampaign.stats.enrolled} prospects · {activeCampaign.stats.sent}{' '}
                           sent · {activeCampaign.stats.replied} replied
                         </span>
                       </div>
-                      <h3 className="text-lg font-bold text-heading">
+                      <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-heading">
                         {formatSequenceTitle(activeCampaign.name)}
                       </h3>
                       <p className="text-xs text-muted-foreground">
@@ -1306,28 +1279,20 @@ export function LinkedInOutreachPanel({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <div className="inline-flex rounded-full border border-border bg-background p-0.5 text-xs">
+                      <div className="studio-seg" role="group" aria-label="Sequence sending mode">
                         <button
                           type="button"
+                          data-active={activeCampaign.mode === 'autopilot' ? 'true' : 'false'}
                           onClick={() => void handlePatchActiveCampaign({ mode: 'autopilot' })}
-                          className={cn(
-                            'rounded-full px-3 py-1.5 font-semibold transition-colors',
-                            activeCampaign.mode === 'autopilot'
-                              ? 'bg-averse text-white'
-                              : 'text-muted-foreground hover:text-foreground',
-                          )}
+                          className="studio-seg-btn"
                         >
                           Autopilot
                         </button>
                         <button
                           type="button"
+                          data-active={activeCampaign.mode === 'review_first' ? 'true' : 'false'}
                           onClick={() => void handlePatchActiveCampaign({ mode: 'review_first' })}
-                          className={cn(
-                            'rounded-full px-3 py-1.5 font-semibold transition-colors',
-                            activeCampaign.mode === 'review_first'
-                              ? 'bg-averse text-white'
-                              : 'text-muted-foreground hover:text-foreground',
-                          )}
+                          className="studio-seg-btn"
                         >
                           Review First
                         </button>
@@ -1356,8 +1321,8 @@ export function LinkedInOutreachPanel({
                   </div>
 
                   {/* Sequence Safeguard Toggles */}
-                  <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-3">
-                    <label className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-background/60 px-3.5 py-2.5 text-xs">
+                  <div className="grid gap-3 border-t border-border pt-3.5 sm:grid-cols-3">
+                    <label className="flex items-center justify-between gap-3 rounded-[8px] border border-border bg-surface-subtle/45 px-3 py-2.5 text-xs">
                       <div>
                         <p className="font-semibold text-heading">Auto-fallback to Connect</p>
                         <p className="text-[11px] text-muted-foreground">
@@ -1373,7 +1338,7 @@ export function LinkedInOutreachPanel({
                       />
                     </label>
 
-                    <label className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-background/60 px-3.5 py-2.5 text-xs">
+                    <label className="flex items-center justify-between gap-3 rounded-[8px] border border-border bg-surface-subtle/45 px-3 py-2.5 text-xs">
                       <div>
                         <p className="font-semibold text-heading">Stop automatically on reply</p>
                         <p className="text-[11px] text-muted-foreground">
@@ -1389,7 +1354,7 @@ export function LinkedInOutreachPanel({
                       />
                     </label>
 
-                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-background/60 px-3.5 py-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-3 rounded-[8px] border border-border bg-surface-subtle/45 px-3 py-2.5 text-xs">
                       <div>
                         <p className="font-semibold text-heading">Daily new prospects</p>
                         <p className="text-[11px] text-muted-foreground">Safe daily ramp</p>
@@ -1404,17 +1369,17 @@ export function LinkedInOutreachPanel({
                           const val = Math.max(1, Math.min(100, Number(e.target.value) || 1));
                           void handlePatchActiveCampaign({ daily_new_prospects_cap: val });
                         }}
-                        className="h-8 w-16 text-center font-mono text-xs"
+                        className="h-8 w-16 rounded-[6px] text-center font-mono text-xs"
                       />
                     </div>
                   </div>
                 </section>
 
                 {/* Visual Timeline of Steps */}
-                <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+                <section className="studio-panel space-y-4 p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h4 className="text-sm font-bold text-heading">Sequence Steps</h4>
+                      <h4 className="text-[13.5px] font-semibold text-heading">Sequence Steps</h4>
                       <p className="text-xs text-muted-foreground">
                         Customize each message, delay, and attached landing page or booking link.
                       </p>
@@ -1439,12 +1404,12 @@ export function LinkedInOutreachPanel({
 
                   <div className="space-y-3">
                     {stepsDraft.map((step, idx) => (
-                      <div key={`step-${idx}`} className="relative space-y-3">
+                      <div key={`step-${idx}`} className="relative space-y-2.5">
                         {idx > 0 ? (
                           <div className="flex items-center gap-2 pl-4">
-                            <div className="h-4 w-0.5 bg-border" aria-hidden="true" />
-                            <div className="inline-flex items-center gap-2 rounded-full border border-border bg-bruine/60 px-3 py-1 text-[11px] font-medium text-averse dark:bg-muted dark:text-foreground">
-                              <Clock className="size-3" aria-hidden="true" />
+                            <div className="h-4 w-px bg-border-strong" aria-hidden="true" />
+                            <div className="inline-flex items-center gap-2 rounded-[6px] border border-border bg-surface-subtle px-2.5 py-1 text-[11px] font-medium text-foreground">
+                              <Clock className="size-3 text-muted-foreground" aria-hidden="true" />
                               <span>Wait</span>
                               <input
                                 aria-label={`Wait days before step ${idx + 1}`}
@@ -1457,17 +1422,17 @@ export function LinkedInOutreachPanel({
                                     delay_days: Math.max(0, Math.min(30, Number(e.target.value) || 0)),
                                   })
                                 }
-                                className="w-10 rounded border border-input bg-card px-1 py-0.5 text-center font-mono text-[11px]"
+                                className="w-10 rounded-[4px] border border-border-strong bg-card px-1 py-0.5 text-center font-mono text-[11px]"
                               />
                               <span>day(s) with no reply</span>
                             </div>
                           </div>
                         ) : null}
 
-                        <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
+                        <div className="space-y-3 rounded-[8px] border border-border bg-surface-subtle/35 p-3.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="inline-flex size-6 items-center justify-center rounded-full bg-averse font-mono text-xs font-bold text-pousse">
+                              <span className="inline-flex size-6 items-center justify-center rounded-[6px] bg-primary font-mono text-xs font-semibold text-primary-foreground">
                                 {idx + 1}
                               </span>
                               <select
@@ -1478,7 +1443,7 @@ export function LinkedInOutreachPanel({
                                     kind: e.target.value as LinkedinAutopilotStepKind,
                                   })
                                 }
-                                className="h-8 rounded-full border border-input bg-card px-3 text-xs font-semibold text-foreground"
+                                className="h-8 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground"
                               >
                                 {STEP_KIND_OPTIONS.map((opt) => (
                                   <option key={opt.value} value={opt.value}>
@@ -1490,7 +1455,7 @@ export function LinkedInOutreachPanel({
 
                             <div className="flex items-center gap-3">
                               <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-                                <Sparkles className="size-3.5 text-averse dark:text-pousse" aria-hidden="true" />
+                                <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
                                 <span>Auto-personalize with Elephant AI</span>
                                 <Switch
                                   aria-label={`Auto-personalize step ${idx + 1}`}
@@ -1505,7 +1470,7 @@ export function LinkedInOutreachPanel({
                                   type="button"
                                   aria-label={`Remove step ${idx + 1}`}
                                   onClick={() => removeStep(idx)}
-                                  className="rounded-full p-1 text-muted-foreground hover:bg-danger-soft hover:text-danger"
+                                  className="rounded-[6px] p-1 text-muted-foreground hover:bg-danger-soft hover:text-danger"
                                 >
                                   <Trash2 className="size-3.5" aria-hidden="true" />
                                 </button>
@@ -1518,7 +1483,7 @@ export function LinkedInOutreachPanel({
                             rows={3}
                             value={step.template}
                             onChange={(e) => updateStep(idx, { template: e.target.value })}
-                            className="w-full rounded-xl border border-input bg-card p-3 text-xs leading-relaxed text-foreground focus:border-averse focus:outline-none"
+                            className="w-full rounded-[6px] border border-border-strong bg-card p-3 text-xs leading-relaxed text-foreground focus:border-primary focus:outline-none"
                           />
 
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1529,7 +1494,7 @@ export function LinkedInOutreachPanel({
                                   key={v.token}
                                   type="button"
                                   onClick={() => appendVariableToStep(idx, v.token)}
-                                  className="rounded-full border border-border bg-card px-2.5 py-0.5 font-mono text-[10px] font-medium text-foreground transition-colors hover:border-averse hover:bg-pousse-soft hover:text-averse"
+                                  className="studio-pill font-mono text-[10px] hover:border-border-strong hover:text-heading"
                                 >
                                   {v.token}
                                 </button>
@@ -1537,20 +1502,25 @@ export function LinkedInOutreachPanel({
                             </div>
                             <span
                               className={cn(
-                                'font-mono text-[10px]',
+                                'font-mono text-[10.5px] tabular-nums',
                                 step.kind === 'connect_or_dm' && step.template.length > 300
                                   ? 'font-semibold text-warning-text'
                                   : 'text-muted-foreground',
                               )}
                             >
                               {step.template.length} chars
-                              {step.kind === 'connect_or_dm' ? ' (auto-trimmed to 300 if invite)' : ''}
+                              {step.kind === 'connect_or_dm'
+                                ? ' (auto-trimmed to 300 if invite)'
+                                : ''}
                             </span>
                           </div>
 
                           <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
-                            <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-xs">
-                              <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                            <div className="flex items-center gap-2 rounded-[6px] border border-border bg-card px-2.5 py-1.5 text-xs">
+                              <FileText
+                                className="size-3.5 shrink-0 text-muted-foreground"
+                                aria-hidden="true"
+                              />
                               <select
                                 aria-label={`Attach landing page for step ${idx + 1}`}
                                 value={step.attach_landing_slug ?? ''}
@@ -1570,8 +1540,11 @@ export function LinkedInOutreachPanel({
                               </select>
                             </div>
 
-                            <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-xs">
-                              <Calendar className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                            <div className="flex items-center gap-2 rounded-[6px] border border-border bg-card px-2.5 py-1.5 text-xs">
+                              <Calendar
+                                className="size-3.5 shrink-0 text-muted-foreground"
+                                aria-hidden="true"
+                              />
                               <select
                                 aria-label={`Attach booking link for step ${idx + 1}`}
                                 value={step.attach_booking_slug ?? ''}
@@ -1598,36 +1571,30 @@ export function LinkedInOutreachPanel({
                 </section>
 
                 {/* Add Prospects Quick Bar */}
-                <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+                <section className="studio-panel space-y-4 p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h4 className="text-sm font-bold text-heading">Add Prospects to Sequence</h4>
+                      <h4 className="text-[13.5px] font-semibold text-heading">
+                        Add Prospects to Sequence
+                      </h4>
                       <p className="text-xs text-muted-foreground">
                         Pick contacts from Elephant CRM in 1 click or paste LinkedIn profile links.
                       </p>
                     </div>
-                    <div className="inline-flex rounded-full border border-border bg-background p-0.5 text-xs">
+                    <div className="studio-seg" role="group" aria-label="Add prospect method">
                       <button
                         type="button"
+                        data-active={addProspectMode === 'crm' ? 'true' : 'false'}
                         onClick={() => setAddProspectMode('crm')}
-                        className={cn(
-                          'rounded-full px-3 py-1 font-semibold transition-colors',
-                          addProspectMode === 'crm'
-                            ? 'bg-averse text-white'
-                            : 'text-muted-foreground hover:text-foreground',
-                        )}
+                        className="studio-seg-btn"
                       >
                         Pick from CRM
                       </button>
                       <button
                         type="button"
+                        data-active={addProspectMode === 'urls' ? 'true' : 'false'}
                         onClick={() => setAddProspectMode('urls')}
-                        className={cn(
-                          'rounded-full px-3 py-1 font-semibold transition-colors',
-                          addProspectMode === 'urls'
-                            ? 'bg-averse text-white'
-                            : 'text-muted-foreground hover:text-foreground',
-                        )}
+                        className="studio-seg-btn"
                       >
                         Paste LinkedIn URLs
                       </button>
@@ -1638,7 +1605,7 @@ export function LinkedInOutreachPanel({
                     <div className="space-y-3">
                       <div className="relative">
                         <Search
-                          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                          className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
                           aria-hidden="true"
                         />
                         <Input
@@ -1646,16 +1613,17 @@ export function LinkedInOutreachPanel({
                           placeholder="Search CRM contacts by name or role..."
                           value={crmPickerSearch}
                           onChange={(e) => setCrmPickerSearch(e.target.value)}
-                          className="h-9 pl-9 text-xs"
+                          className="h-8 rounded-[6px] pl-8 text-xs"
                         />
                       </div>
 
                       {filteredContacts.length === 0 ? (
                         <p className="text-xs text-muted-foreground">
-                          No matching CRM contacts. Switch to Paste LinkedIn URLs to add anyone directly.
+                          No matching CRM contacts. Switch to Paste LinkedIn URLs to add anyone
+                          directly.
                         </p>
                       ) : (
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-1.5">
                           {filteredContacts.map((ct) => {
                             const already = enrolledContactIds.has(ct.id);
                             return (
@@ -1665,20 +1633,20 @@ export function LinkedInOutreachPanel({
                                 disabled={already || enrollMutation.isPending}
                                 onClick={() => void handleEnrollContact(ct.id, ct.full_name)}
                                 className={cn(
-                                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+                                  'inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1 text-xs font-medium transition-colors',
                                   already
-                                    ? 'border-pousse/50 bg-pousse-soft/60 text-averse opacity-80'
-                                    : 'border-border bg-background hover:border-averse hover:bg-pousse-soft hover:text-averse',
+                                    ? 'border-success-text/25 bg-success-soft/60 text-success-text opacity-85'
+                                    : 'border-border bg-card text-foreground hover:border-border-strong hover:bg-surface-subtle',
                                 )}
                               >
                                 {already ? (
                                   <Check className="size-3" aria-hidden="true" />
                                 ) : (
-                                  <UserPlus className="size-3" aria-hidden="true" />
+                                  <UserPlus className="size-3 text-muted-foreground" aria-hidden="true" />
                                 )}
                                 <span>{ct.full_name}</span>
                                 {ct.title ? (
-                                  <span className="max-w-[140px] truncate text-[10px] text-muted-foreground">
+                                  <span className="max-w-[140px] truncate text-[10.5px] text-muted-foreground">
                                     · {ct.title}
                                   </span>
                                 ) : null}
@@ -1698,7 +1666,7 @@ export function LinkedInOutreachPanel({
                         }
                         value={pastedUrls}
                         onChange={(e) => setPastedUrls(e.target.value)}
-                        className="w-full rounded-xl border border-input bg-background p-3 font-mono text-xs text-foreground focus:border-averse focus:outline-none"
+                        className="w-full rounded-[8px] border border-border-strong bg-surface-subtle/30 p-3 font-mono text-xs text-foreground focus:border-primary focus:bg-card focus:outline-none"
                       />
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] text-muted-foreground">
@@ -1720,10 +1688,10 @@ export function LinkedInOutreachPanel({
                 </section>
 
                 {/* Prospect Progress Table */}
-                <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <section className="studio-panel overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
                     <div>
-                      <h4 className="text-sm font-bold text-heading">
+                      <h4 className="text-[13.5px] font-semibold text-heading">
                         Prospect Progress ({enrollments.length})
                       </h4>
                       <p className="text-xs text-muted-foreground">
@@ -1742,20 +1710,21 @@ export function LinkedInOutreachPanel({
                   </div>
 
                   {enrollments.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
-                      No prospects enrolled yet. Pick contacts from CRM or paste LinkedIn URLs above.
+                    <div className="p-8 text-center text-xs text-muted-foreground">
+                      No prospects enrolled yet. Pick contacts from CRM or paste LinkedIn URLs
+                      above.
                     </div>
                   ) : (
-                    <div className="divide-y divide-border rounded-2xl border border-border">
+                    <div className="divide-y divide-divider">
                       {enrollments.map((enr) => {
                         const expanded = expandedEnrollmentId === enr.id;
                         const profileHref = safeProfileUrl(enr.linkedin_url);
                         return (
-                          <div key={enr.id} className="space-y-2 p-3.5">
+                          <div key={enr.id} className="space-y-2 px-5 py-3.5 transition-colors hover:bg-surface-subtle/35">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-sm font-semibold text-heading">
+                                  <span className="text-[13px] font-semibold text-heading">
                                     {enr.full_name}
                                   </span>
                                   <EnrollmentStatusPill
@@ -1767,7 +1736,7 @@ export function LinkedInOutreachPanel({
                                       href={profileHref}
                                       target="_blank"
                                       rel="noreferrer"
-                                      className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+                                      className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-heading hover:underline"
                                     >
                                       LinkedIn
                                       <ExternalLink className="size-3" aria-hidden="true" />
@@ -1786,8 +1755,10 @@ export function LinkedInOutreachPanel({
                               </div>
 
                               <div className="flex items-center gap-2">
-                                {enr.next_run_at && enr.status !== 'replied' && enr.status !== 'completed' ? (
-                                  <span className="font-mono text-[11px] text-muted-foreground">
+                                {enr.next_run_at &&
+                                enr.status !== 'replied' &&
+                                enr.status !== 'completed' ? (
+                                  <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                                     Next {formatRelativeTime(enr.next_run_at)}
                                   </span>
                                 ) : null}
@@ -1806,7 +1777,7 @@ export function LinkedInOutreachPanel({
                                     onClick={() =>
                                       setExpandedEnrollmentId(expanded ? null : enr.id)
                                     }
-                                    className="rounded-full p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                                    className="rounded-[6px] p-1.5 text-muted-foreground hover:bg-surface-subtle hover:text-foreground"
                                   >
                                     {expanded ? (
                                       <ChevronUp className="size-4" aria-hidden="true" />
@@ -1826,7 +1797,7 @@ export function LinkedInOutreachPanel({
                                       })
                                       .then(() => toast.success({ title: `Removed ${enr.full_name}` }))
                                   }
-                                  className="rounded-full p-1.5 text-muted-foreground hover:bg-danger-soft hover:text-danger"
+                                  className="rounded-[6px] p-1.5 text-muted-foreground hover:bg-danger-soft hover:text-danger"
                                 >
                                   <Trash2 className="size-3.5" aria-hidden="true" />
                                 </button>
@@ -1834,17 +1805,17 @@ export function LinkedInOutreachPanel({
                             </div>
 
                             {expanded && enr.history.length > 0 ? (
-                              <div className="ml-2 space-y-1.5 border-l-2 border-pousse pl-3 pt-1">
+                              <div className="ml-2 space-y-1.5 border-l-2 border-primary/40 pl-3 pt-1">
                                 {enr.history.map((item, hIdx) => (
                                   <div
                                     key={`${enr.id}-hist-${hIdx}`}
                                     className="flex flex-wrap items-baseline justify-between gap-2 text-xs"
                                   >
                                     <span className="text-foreground">
-                                      <strong>Step {item.step}</strong> ({item.action.replace(/_/g, ' ')}
-                                      ): {item.preview}
+                                      <strong>Step {item.step}</strong> (
+                                      {item.action.replace(/_/g, ' ')}): {item.preview}
                                     </span>
-                                    <span className="font-mono text-[10px] text-muted-foreground">
+                                    <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
                                       {formatRelativeTime(item.at)}
                                     </span>
                                   </div>
@@ -1864,365 +1835,374 @@ export function LinkedInOutreachPanel({
       ) : null}
 
       {/* =================================================================== */}
-      {/* SECTION 2: LINKEDIN MESSAGES (CLEAN 2-PANE INBOX)                   */}
+      {/* SECTION 2: LINKEDIN MESSAGES (UNIFIED 2-PANE HAIRLINE INBOX)        */}
       {/* =================================================================== */}
       {activeSection === 'messages' ? (
-        <div className="space-y-5">
-          <div className="grid gap-5 lg:h-[calc(100dvh-19rem)] lg:min-h-[540px] lg:grid-cols-[340px_minmax(0,1fr)]">
-            {/* Left Pane: Thread List */}
-            <aside className="flex max-h-[440px] min-h-0 flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-(--shadow-card) lg:h-full lg:max-h-none">
-              <div className="shrink-0 space-y-3 border-b border-border p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="inline-flex items-center gap-2 text-sm font-bold text-heading">
-                    <LinkedInMark className="size-4 text-averse dark:text-pousse" />
-                    LinkedIn Inbox
-                  </h2>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setNewChatOpen((prev) => !prev)}
-                  >
-                    <Plus className="size-3.5" aria-hidden="true" />
-                    New Chat
-                  </Button>
-                </div>
+        <div className="space-y-4">
+          <section className="studio-panel overflow-hidden">
+            <div className="grid lg:h-[calc(100dvh-19rem)] lg:min-h-[540px] lg:grid-cols-[336px_minmax(0,1fr)]">
+              {/* Warm-Stone Left Pane: Thread List */}
+              <aside className="flex max-h-[440px] min-h-0 flex-col border-b border-border bg-surface-side/50 lg:h-full lg:max-h-none lg:border-b-0 lg:border-r">
+                <div className="shrink-0 space-y-2.5 border-b border-border bg-card px-3.5 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-heading">
+                      <LinkedInMark className="size-4 text-primary" />
+                      LinkedIn Inbox
+                    </h2>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setNewChatOpen((prev) => !prev)}
+                    >
+                      <Plus className="size-3.5" aria-hidden="true" />
+                      New Chat
+                    </Button>
+                  </div>
 
-                <div className="relative">
-                  <Search
-                    className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    aria-label="Search LinkedIn conversations"
-                    placeholder="Search people or messages..."
-                    value={threadSearch}
-                    onChange={(e) => setThreadSearch(e.target.value)}
-                    className="h-9 pl-9 text-xs"
-                  />
-                </div>
+                  <div className="relative">
+                    <Search
+                      className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <Input
+                      aria-label="Search LinkedIn conversations"
+                      placeholder="Search people or messages..."
+                      value={threadSearch}
+                      onChange={(e) => setThreadSearch(e.target.value)}
+                      className="h-8 rounded-[6px] pl-8 text-xs"
+                    />
+                  </div>
 
-                {newChatOpen ? (
-                  <div className="space-y-2.5 rounded-2xl border border-border bg-background p-3 text-xs">
-                    <p className="font-semibold text-heading">Start a LinkedIn chat</p>
-                    <div className="flex gap-1.5">
-                      <Input
-                        aria-label="LinkedIn profile URL"
-                        placeholder="https://linkedin.com/in/..."
-                        value={newChatUrl}
-                        onChange={(e) => setNewChatUrl(e.target.value)}
-                        className="h-8 text-xs"
-                      />
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        loading={startConvMutation.isPending}
-                        onClick={() => void handleStartChatWithUrl()}
-                      >
-                        Open
-                      </Button>
-                    </div>
-                    {contacts.length > 0 ? (
-                      <div className="flex flex-wrap gap-1 pt-1">
-                        {contacts.slice(0, 5).map((ct) => (
-                          <button
-                            key={ct.id}
-                            type="button"
-                            onClick={() => void handleStartChatWithContact(ct)}
-                            className="rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] hover:border-averse hover:bg-pousse-soft hover:text-averse"
-                          >
-                            {ct.full_name}
-                          </button>
-                        ))}
+                  {newChatOpen ? (
+                    <div className="space-y-2 rounded-[8px] border border-border bg-surface-subtle/50 p-3 text-xs">
+                      <p className="font-semibold text-heading">Start a LinkedIn chat</p>
+                      <div className="flex gap-1.5">
+                        <Input
+                          aria-label="LinkedIn profile URL"
+                          placeholder="https://linkedin.com/in/..."
+                          value={newChatUrl}
+                          onChange={(e) => setNewChatUrl(e.target.value)}
+                          className="h-8 rounded-[6px] text-xs"
+                        />
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          loading={startConvMutation.isPending}
+                          onClick={() => void handleStartChatWithUrl()}
+                        >
+                          Open
+                        </Button>
                       </div>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
+                      {contacts.length > 0 ? (
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {contacts.slice(0, 5).map((ct) => (
+                            <button
+                              key={ct.id}
+                              type="button"
+                              onClick={() => void handleStartChatWithContact(ct)}
+                              className="studio-pill text-[11px] hover:border-border-strong hover:text-heading"
+                            >
+                              {ct.full_name}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
 
-              <div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
-                {conversations.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-muted-foreground">
-                    No LinkedIn conversations yet. Start a chat above or sync your inbox.
-                  </div>
-                ) : (
-                  conversations.map((conv) => {
-                    const selected = activeConversation?.id === conv.id;
-                    return (
-                      <button
-                        key={conv.id}
-                        type="button"
-                        onClick={() => setSelectedConversationId(conv.id)}
-                        className={cn(
-                          'w-full space-y-1.5 p-3.5 text-left transition-colors',
-                          selected ? 'bg-bruine/70 dark:bg-muted/60' : 'hover:bg-accent/50',
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-2">
-                            {conv.unread ? (
-                              <span
-                                className="size-2 shrink-0 rounded-full bg-pousse ring-2 ring-averse/20"
-                                aria-label="Unread"
-                              />
-                            ) : null}
-                            <span className="truncate text-sm font-semibold text-heading">
-                              {conv.participant_name}
+                <div className="min-h-0 flex-1 divide-y divide-divider overflow-y-auto">
+                  {conversations.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-muted-foreground">
+                      No LinkedIn conversations yet. Start a chat above or sync your inbox.
+                    </div>
+                  ) : (
+                    conversations.map((conv) => {
+                      const selected = activeConversation?.id === conv.id;
+                      return (
+                        <button
+                          key={conv.id}
+                          type="button"
+                          onClick={() => setSelectedConversationId(conv.id)}
+                          className={cn(
+                            'w-full space-y-1.5 px-3.5 py-3 text-left transition-colors',
+                            selected
+                              ? 'border-l-2 border-l-primary bg-card shadow-[0_1px_2px_rgba(28,25,20,0.04)]'
+                              : 'border-l-2 border-l-transparent hover:bg-card/65',
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-2">
+                              {conv.unread ? (
+                                <span
+                                  className="studio-pill-dot"
+                                  style={{ background: 'var(--primary)' }}
+                                  aria-label="Unread"
+                                />
+                              ) : null}
+                              <span className="truncate text-[13px] font-semibold text-heading">
+                                {conv.participant_name}
+                              </span>
+                            </div>
+                            <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+                              {formatRelativeTime(conv.last_activity_at)}
                             </span>
                           </div>
-                          <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                            {formatRelativeTime(conv.last_activity_at)}
-                          </span>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {[conv.participant_headline, conv.participant_company]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <RelationshipPill relationship={conv.relationship} />
+                            {conv.fallback_triggered ? (
+                              <span className="studio-pill text-[10px]">
+                                <ArrowRightLeft
+                                  className="size-2.5 text-muted-foreground"
+                                  aria-hidden="true"
+                                />
+                                Connect Fallback
+                              </span>
+                            ) : null}
+                          </div>
+                          {conv.last_message_preview ? (
+                            <p className="line-clamp-2 text-xs text-foreground/80">
+                              {conv.last_message_preview}
+                            </p>
+                          ) : null}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </aside>
+
+              {/* Right Pane: Conversation Thread & Pinned Composer */}
+              <div className="flex h-[540px] min-h-0 flex-col bg-card lg:h-full">
+                {activeConversation ? (
+                  <>
+                    <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-[15px] font-semibold text-heading">
+                            {activeConversation.participant_name}
+                          </h3>
+                          <RelationshipPill relationship={activeConversation.relationship} />
                         </div>
-                        <p className="truncate text-[11px] text-muted-foreground">
-                          {[conv.participant_headline, conv.participant_company]
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {[
+                            activeConversation.participant_headline,
+                            activeConversation.participant_company,
+                          ]
                             .filter(Boolean)
                             .join(' · ')}
                         </p>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <RelationshipPill relationship={conv.relationship} />
-                          {conv.fallback_triggered ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-eclaircie-soft px-2 py-0.5 text-[10px] font-semibold text-averse">
-                              <ArrowRightLeft className="size-2.5" aria-hidden="true" />
-                              Connect Fallback
-                            </span>
-                          ) : null}
-                        </div>
-                        {conv.last_message_preview ? (
-                          <p className="line-clamp-2 text-xs text-foreground/80">
-                            {conv.last_message_preview}
-                          </p>
-                        ) : null}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            </aside>
-
-            {/* Right Pane: Conversation Thread & Pinned Composer */}
-            <section className="flex h-[540px] min-h-0 flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-(--shadow-card) lg:h-full">
-              {activeConversation ? (
-                <>
-                  <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-bold text-heading">
-                          {activeConversation.participant_name}
-                        </h3>
-                        <RelationshipPill relationship={activeConversation.relationship} />
                       </div>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        {[
-                          activeConversation.participant_headline,
-                          activeConversation.participant_company,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                    </div>
-                    {safeProfileUrl(
-                      activeConversation.participant_profile_url,
-                      activeConversation.participant_public_id,
-                    ) ? (
-                      <a
-                        href={
-                          safeProfileUrl(
-                            activeConversation.participant_profile_url,
-                            activeConversation.participant_public_id,
-                          )!
-                        }
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-averse"
-                      >
-                        View on LinkedIn
-                        <ExternalLink className="size-3.5" aria-hidden="true" />
-                      </a>
+                      {safeProfileUrl(
+                        activeConversation.participant_profile_url,
+                        activeConversation.participant_public_id,
+                      ) ? (
+                        <a
+                          href={
+                            safeProfileUrl(
+                              activeConversation.participant_profile_url,
+                              activeConversation.participant_public_id,
+                            )!
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[6px] border border-border-strong bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-subtle"
+                        >
+                          View on LinkedIn
+                          <ExternalLink className="size-3" aria-hidden="true" />
+                        </a>
+                      ) : null}
+                    </header>
+
+                    {activeConversation.fallback_triggered ? (
+                      <div className="mx-4 mt-3 flex shrink-0 items-start gap-2 rounded-[8px] border border-warning-text/25 bg-warning-soft/55 px-3.5 py-2 text-xs text-heading">
+                        <ArrowRightLeft
+                          className="mt-0.5 size-4 shrink-0 text-warning-text"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          <strong>Automatic Connect Request Fallback:</strong> Because this person
+                          was not yet a 1st-degree connection, Elephant automatically converted your
+                          message into a concise personalized connection request.
+                        </span>
+                      </div>
                     ) : null}
-                  </header>
 
-                  {activeConversation.fallback_triggered ? (
-                    <div className="mx-4 mt-3 flex shrink-0 items-start gap-2 rounded-2xl border border-eclaircie/50 bg-eclaircie-soft/70 px-3.5 py-2 text-xs text-averse">
-                      <ArrowRightLeft className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                      <span>
-                        <strong>Automatic Connect Request Fallback:</strong> Because this person was
-                        not yet a 1st-degree connection, Elephant automatically converted your
-                        message into a concise personalized connection request.
-                      </span>
-                    </div>
-                  ) : null}
-
-                  <div
-                    ref={messagesContainerRef}
-                    className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
-                  >
-                    {messages.length === 0 ? (
-                      <div className="rounded-2xl border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
-                        No messages yet. Write a warm note below or insert your Elephant Booking link.
-                      </div>
-                    ) : (
-                      messages.map((msg) => {
-                        const outbound = msg.direction === 'outbound';
-                        return (
-                          <div
-                            key={msg.id}
-                            className={cn(
-                              'flex flex-col gap-1',
-                              outbound ? 'items-end' : 'items-start',
-                            )}
-                          >
+                    <div
+                      ref={messagesContainerRef}
+                      className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
+                    >
+                      {messages.length === 0 ? (
+                        <div className="rounded-[8px] border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
+                          No messages yet. Write a warm note below or insert your Elephant Booking
+                          link.
+                        </div>
+                      ) : (
+                        messages.map((msg) => {
+                          const outbound = msg.direction === 'outbound';
+                          return (
                             <div
+                              key={msg.id}
                               className={cn(
-                                'max-w-[82%] rounded-2xl px-4 py-3 text-xs leading-relaxed',
-                                outbound
-                                  ? 'bg-averse text-white'
-                                  : 'border border-border bg-bruine/60 text-foreground dark:bg-muted/60',
+                                'flex flex-col gap-1',
+                                outbound ? 'items-end' : 'items-start',
                               )}
                             >
-                              <p className="whitespace-pre-wrap">{msg.body}</p>
+                              <div
+                                className={cn(
+                                  'max-w-[82%] rounded-[8px] px-3.5 py-2.5 text-xs leading-relaxed',
+                                  outbound
+                                    ? 'bg-primary text-primary-foreground'
+                                    : 'border border-border bg-surface-subtle/60 text-foreground',
+                                )}
+                              >
+                                <p className="whitespace-pre-wrap">{msg.body}</p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 px-1 text-[10px] text-muted-foreground">
+                                <span>{outbound ? 'You' : msg.sender_name}</span>
+                                <span>·</span>
+                                <span className="font-mono tabular-nums">
+                                  {formatRelativeTime(msg.sent_at)}
+                                </span>
+                                {outbound ? (
+                                  <DeliveryPill
+                                    status={msg.delivery_status}
+                                    isFallback={msg.kind === 'invite_fallback'}
+                                  />
+                                ) : null}
+                              </div>
                             </div>
-                            <div className="flex flex-wrap items-center gap-1.5 px-1 text-[10px] text-muted-foreground">
-                              <span>{outbound ? 'You' : msg.sender_name}</span>
-                              <span>·</span>
-                              <span>{formatRelativeTime(msg.sent_at)}</span>
-                              {outbound ? (
-                                <DeliveryPill
-                                  status={msg.delivery_status}
-                                  isFallback={msg.kind === 'invite_fallback'}
-                                />
-                              ) : null}
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
+                          );
+                        })
+                      )}
+                    </div>
 
-                  {/* Pinned Composer */}
-                  <div className="shrink-0 space-y-2.5 border-t border-border bg-card px-4 py-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="inline-flex rounded-full border border-border bg-background p-0.5 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setComposerMode('dm')}
-                          className={cn(
-                            'rounded-full px-3 py-1 font-semibold transition-colors',
-                            composerMode === 'dm'
-                              ? 'bg-averse text-white'
-                              : 'text-muted-foreground hover:text-foreground',
-                          )}
-                        >
-                          Direct Message
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setComposerMode('invite')}
-                          className={cn(
-                            'rounded-full px-3 py-1 font-semibold transition-colors',
-                            composerMode === 'invite'
-                              ? 'bg-averse text-white'
-                              : 'text-muted-foreground hover:text-foreground',
-                          )}
-                        >
-                          Connect Request (300 chars)
-                        </button>
+                    {/* Pinned Composer */}
+                    <div className="shrink-0 space-y-2.5 border-t border-border bg-surface-subtle/35 px-4 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="studio-seg" role="group" aria-label="LinkedIn composer mode">
+                          <button
+                            type="button"
+                            data-active={composerMode === 'dm' ? 'true' : 'false'}
+                            onClick={() => setComposerMode('dm')}
+                            className="studio-seg-btn"
+                          >
+                            Direct Message
+                          </button>
+                          <button
+                            type="button"
+                            data-active={composerMode === 'invite' ? 'true' : 'false'}
+                            onClick={() => setComposerMode('invite')}
+                            className="studio-seg-btn"
+                          >
+                            Connect Request (300 chars)
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() =>
+                              insertTextIntoComposer(
+                                `Feel free to grab a quick slot here: ${bookingUrl}`,
+                              )
+                            }
+                          >
+                            <Calendar className="size-3.5" aria-hidden="true" />
+                            Insert Booking Link
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              const lp = availableLandings[0];
+                              if (!lp) return;
+                              insertTextIntoComposer(
+                                `Put together a quick tailored brief here: ${originBase}/p/${lp.slug}`,
+                              );
+                            }}
+                          >
+                            <FileText className="size-3.5" aria-hidden="true" />
+                            Insert Landing Page
+                          </Button>
+                        </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <textarea
+                        aria-label="LinkedIn message composer"
+                        rows={3}
+                        placeholder={
+                          composerMode === 'invite'
+                            ? 'Write a short, friendly connection note (max 300 characters)...'
+                            : `Write a message to ${activeConversation.participant_name}...`
+                        }
+                        value={composerText}
+                        onChange={(e) => setComposerText(e.target.value)}
+                        maxLength={composerMode === 'invite' ? INVITE_MAX_CHARS + 50 : DM_MAX_CHARS}
+                        className="w-full rounded-[8px] border border-border-strong bg-card p-2.5 text-xs leading-relaxed text-foreground focus:border-primary focus:outline-none"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px]">
+                          {!toneCheck.passed ? (
+                            <span className="inline-flex items-center gap-1 font-medium text-warning-text">
+                              <AlertTriangle className="size-3.5" aria-hidden="true" />
+                              {toneCheck.issues[0]}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">
+                              {composerText.length}
+                              {composerMode === 'invite' ? ` / ${INVITE_MAX_CHARS}` : ''} characters
+                              · Auto-converts to Connect Request if not connected
+                            </span>
+                          )}
+                        </div>
                         <Button
                           size="sm"
-                          variant="secondary"
-                          onClick={() =>
-                            insertTextIntoComposer(`Feel free to grab a quick slot here: ${bookingUrl}`)
-                          }
+                          variant="primary"
+                          loading={sendMsgMutation.isPending}
+                          disabled={!composerText.trim() || !toneCheck.passed}
+                          onClick={() => void handleSendMessage()}
                         >
-                          <Calendar className="size-3.5" aria-hidden="true" />
-                          Insert Booking Link
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            const lp = availableLandings[0];
-                            if (!lp) return;
-                            insertTextIntoComposer(
-                              `Put together a quick tailored brief here: ${originBase}/p/${lp.slug}`,
-                            );
-                          }}
-                        >
-                          <FileText className="size-3.5" aria-hidden="true" />
-                          Insert Landing Page
+                          <Send className="size-3.5" aria-hidden="true" />
+                          {composerMode === 'invite' ? 'Send Connect Request' : 'Send Message'}
                         </Button>
                       </div>
                     </div>
-
-                    <textarea
-                      aria-label="LinkedIn message composer"
-                      rows={3}
-                      placeholder={
-                        composerMode === 'invite'
-                          ? 'Write a short, friendly connection note (max 300 characters)...'
-                          : `Write a message to ${activeConversation.participant_name}...`
-                      }
-                      value={composerText}
-                      onChange={(e) => setComposerText(e.target.value)}
-                      maxLength={composerMode === 'invite' ? INVITE_MAX_CHARS + 50 : DM_MAX_CHARS}
-                      className="w-full rounded-2xl border border-input bg-background p-2.5 text-xs leading-relaxed text-foreground focus:border-averse focus:outline-none"
-                    />
-
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-[11px]">
-                        {!toneCheck.passed ? (
-                          <span className="inline-flex items-center gap-1 font-medium text-warning-text">
-                            <AlertTriangle className="size-3.5" aria-hidden="true" />
-                            {toneCheck.issues[0]}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">
-                            {composerText.length}
-                            {composerMode === 'invite' ? ` / ${INVITE_MAX_CHARS}` : ''} characters ·
-                            Auto-converts to Connect Request if not connected
-                          </span>
-                        )}
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        loading={sendMsgMutation.isPending}
-                        disabled={!composerText.trim() || !toneCheck.passed}
-                        onClick={() => void handleSendMessage()}
-                      >
-                        <Send className="size-3.5" aria-hidden="true" />
-                        {composerMode === 'invite' ? 'Send Connect Request' : 'Send Message'}
-                      </Button>
-                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
+                    <MessageSquare className="size-7 text-muted-foreground" aria-hidden="true" />
+                    <p className="mt-3 text-sm font-semibold text-heading">
+                      Select a LinkedIn conversation
+                    </p>
+                    <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+                      Choose a thread on the left or start a new chat with any CRM contact or
+                      LinkedIn URL.
+                    </p>
                   </div>
-                </>
-              ) : (
-                <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
-                  <MessageSquare className="size-8 text-muted-foreground" aria-hidden="true" />
-                  <p className="mt-3 text-sm font-semibold text-heading">
-                    Select a LinkedIn conversation
-                  </p>
-                  <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-                    Choose a thread on the left or start a new chat with any CRM contact or LinkedIn URL.
-                  </p>
-                </div>
-              )}
-            </section>
-          </div>
+                )}
+              </div>
+            </div>
+          </section>
 
           {/* Collapsible Saved LinkedIn Profiles & Quick Lookup */}
-          <section className="rounded-3xl border border-border bg-card shadow-(--shadow-card)">
+          <section className="studio-panel overflow-hidden">
             <button
               type="button"
               onClick={() => setSavedProfilesOpen((prev) => !prev)}
-              className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left"
+              className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-subtle/40"
             >
               <div className="flex items-center gap-2.5">
-                <Users className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                <Users className="size-4 text-primary" aria-hidden="true" />
                 <div>
-                  <p className="text-sm font-bold text-heading">
+                  <p className="text-[13.5px] font-semibold text-heading">
                     Saved LinkedIn Profiles ({candidates.length})
                   </p>
                   <p className="text-xs text-muted-foreground">
@@ -2238,14 +2218,14 @@ export function LinkedInOutreachPanel({
             </button>
 
             {savedProfilesOpen ? (
-              <div className="space-y-4 border-t border-border p-5">
+              <div className="space-y-4 border-t border-border p-4">
                 <div className="flex flex-wrap gap-2">
                   <Input
                     aria-label="Look up a LinkedIn profile URL"
                     placeholder="Paste a LinkedIn URL (https://linkedin.com/in/...) to look up and save"
                     value={profileLookupUrl}
                     onChange={(e) => setProfileLookupUrl(e.target.value)}
-                    className="h-9 flex-1 text-xs"
+                    className="h-8 flex-1 rounded-[6px] text-xs"
                   />
                   <Button
                     size="sm"
@@ -2263,7 +2243,7 @@ export function LinkedInOutreachPanel({
                   {candidates.map((cand) => (
                     <div
                       key={cand.id}
-                      className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-background/60 p-3.5 text-xs"
+                      className="flex items-start justify-between gap-3 rounded-[8px] border border-border bg-surface-subtle/40 p-3.5 text-xs"
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-heading">{cand.full_name}</p>
@@ -2273,8 +2253,8 @@ export function LinkedInOutreachPanel({
                         <div className="mt-2 flex flex-wrap items-center gap-1.5">
                           <RelationshipPill relationship={cand.relationship} />
                           {cand.crm_contact_id ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-pousse-soft px-2 py-0.5 text-[10px] font-semibold text-averse">
-                              <UserCheck className="size-3" aria-hidden="true" />
+                            <span className="studio-pill text-[10.5px]">
+                              <UserCheck className="size-3 text-success-text" aria-hidden="true" />
                               In Elephant CRM
                             </span>
                           ) : null}
@@ -2290,7 +2270,9 @@ export function LinkedInOutreachPanel({
                               void promoteMutation
                                 .mutateAsync({ candidateId: cand.id })
                                 .then(() =>
-                                  toast.success({ title: `Added ${cand.full_name} to Elephant CRM` }),
+                                  toast.success({
+                                    title: `Added ${cand.full_name} to Elephant CRM`,
+                                  }),
                                 )
                             }
                           >
@@ -2328,35 +2310,37 @@ export function LinkedInOutreachPanel({
       ) : null}
 
       {/* =================================================================== */}
-      {/* SECTION 3: SETUP & CONNECT TOKEN (3-STEP VISUAL WIZARD)             */}
+      {/* SECTION 3: SETUP & CONNECT TOKEN (SERENE 3-STEP HAIRLINE WIZARD)    */}
       {/* =================================================================== */}
       {activeSection === 'setup' ? (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {/* 3-Step Visual Wizard */}
-          <div className="grid gap-5 lg:grid-cols-3">
+          <div className="grid gap-4 lg:grid-cols-3">
             {/* STEP 1: Download & Install Chrome Extension */}
-            <section className="flex flex-col justify-between space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+            <section className="studio-panel flex flex-col justify-between space-y-4 p-5">
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ardoise dark:text-pousse">
-                    <span className="inline-flex size-6 items-center justify-center rounded-full bg-averse font-mono text-xs text-pousse">
+                  <span className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <span className="inline-flex size-5 items-center justify-center rounded-[5px] bg-primary font-mono text-[11px] text-primary-foreground">
                       1
                     </span>
                     Install Extension
                   </span>
                   {bridge.detected ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-pousse px-2.5 py-0.5 text-[11px] font-semibold text-averse">
-                      <CheckCircle2 className="size-3" aria-hidden="true" />
+                    <span className="studio-pill">
+                      <span
+                        className="studio-pill-dot"
+                        style={{ background: 'var(--studio-green)' }}
+                        aria-hidden="true"
+                      />
                       Detected (v{bridge.status?.version || '1.2.0'})
                     </span>
                   ) : (
-                    <span className="rounded-full bg-bruine px-2.5 py-0.5 text-[11px] font-medium text-ardoise dark:bg-muted dark:text-muted-foreground">
-                      30-sec setup
-                    </span>
+                    <span className="studio-pill">30-sec setup</span>
                   )}
                 </div>
 
-                <h3 className="text-base font-bold text-heading">
+                <h3 className="text-[14.5px] font-semibold text-heading">
                   Download Elephant LinkedIn Sync
                 </h3>
                 <p className="text-xs leading-relaxed text-muted-foreground">
@@ -2364,27 +2348,33 @@ export function LinkedInOutreachPanel({
                   private on your device.
                 </p>
 
-                <ol className="space-y-2 rounded-2xl bg-bruine/55 p-3.5 text-xs text-foreground dark:bg-muted/40">
+                <ol className="space-y-2 rounded-[8px] border border-border bg-surface-subtle/50 p-3.5 text-xs text-foreground">
                   <li className="flex gap-2">
-                    <span className="font-mono font-bold text-averse dark:text-pousse">1.</span>
+                    <span className="font-mono font-semibold text-primary">1.</span>
                     <span>Click Download below and unzip the downloaded file.</span>
                   </li>
                   <li className="flex gap-2">
-                    <span className="font-mono font-bold text-averse dark:text-pousse">2.</span>
+                    <span className="font-mono font-semibold text-primary">2.</span>
                     <span>
-                      Open <code className="rounded bg-card px-1.5 py-0.5 font-mono text-[11px]">chrome://extensions</code> and turn{' '}
-                      <strong>Developer mode</strong> ON.
+                      Open{' '}
+                      <code className="rounded-[4px] border border-border bg-card px-1.5 py-0.5 font-mono text-[11px]">
+                        chrome://extensions
+                      </code>{' '}
+                      and turn <strong>Developer mode</strong> ON.
                     </span>
                   </li>
                   <li className="flex gap-2">
-                    <span className="font-mono font-bold text-averse dark:text-pousse">3.</span>
+                    <span className="font-mono font-semibold text-primary">3.</span>
                     <span>
                       Click <strong>Load unpacked</strong> and select the{' '}
-                      <code className="rounded bg-card px-1.5 py-0.5 font-mono text-[11px]">elephant-linkedin-sync</code> folder.
+                      <code className="rounded-[4px] border border-border bg-card px-1.5 py-0.5 font-mono text-[11px]">
+                        elephant-linkedin-sync
+                      </code>{' '}
+                      folder.
                     </span>
                   </li>
                   <li className="flex gap-2">
-                    <span className="font-mono font-bold text-averse dark:text-pousse">4.</span>
+                    <span className="font-mono font-semibold text-primary">4.</span>
                     <span>Stay signed in on linkedin.com in Chrome.</span>
                   </li>
                 </ol>
@@ -2393,36 +2383,36 @@ export function LinkedInOutreachPanel({
               <a
                 href={downloadExtensionZipUrl()}
                 download="elephant-linkedin-sync-extension.zip"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-pousse px-4 py-2.5 text-xs font-bold text-averse transition-opacity hover:opacity-90"
+                className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground shadow-[inset_0_-1px_0_rgba(0,0,0,0.12)] transition-colors hover:bg-primary-hover"
               >
-                <Download className="size-4" aria-hidden="true" />
+                <Download className="size-3.5" aria-hidden="true" />
                 Download Chrome Extension (.zip)
               </a>
             </section>
 
             {/* STEP 2: Generate & Connect Your Private Token */}
-            <section className="flex flex-col justify-between space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+            <section className="studio-panel flex flex-col justify-between space-y-4 p-5">
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ardoise dark:text-pousse">
-                    <span className="inline-flex size-6 items-center justify-center rounded-full bg-averse font-mono text-xs text-pousse">
+                  <span className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <span className="inline-flex size-5 items-center justify-center rounded-[5px] bg-primary font-mono text-[11px] text-primary-foreground">
                       2
                     </span>
                     Connect Token
                   </span>
-                  {isPaired ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-pousse-soft px-2.5 py-0.5 text-[11px] font-semibold text-averse">
-                      <KeyRound className="size-3" aria-hidden="true" />
-                      Token Active
-                    </span>
-                  ) : (
-                    <span className="rounded-full bg-eclaircie-soft px-2.5 py-0.5 text-[11px] font-semibold text-averse">
-                      Not connected
-                    </span>
-                  )}
+                  <span className="studio-pill">
+                    <span
+                      className="studio-pill-dot"
+                      style={{
+                        background: isPaired ? 'var(--studio-green)' : 'var(--studio-amber)',
+                      }}
+                      aria-hidden="true"
+                    />
+                    {isPaired ? 'Token Active' : 'Not connected'}
+                  </span>
                 </div>
 
-                <h3 className="text-base font-bold text-heading">
+                <h3 className="text-[14.5px] font-semibold text-heading">
                   Generate Your Private Connect Token
                 </h3>
                 <p className="text-xs leading-relaxed text-muted-foreground">
@@ -2431,18 +2421,18 @@ export function LinkedInOutreachPanel({
                 </p>
 
                 {mintedToken ? (
-                  <div className="space-y-2.5 rounded-2xl border border-averse/30 bg-averse p-3.5 text-white">
+                  <div className="space-y-2.5 rounded-[8px] border border-primary/35 bg-surface-subtle p-3.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-pousse">
+                      <span className="text-[11px] font-semibold text-primary">
                         Your new Connect Token (shown once)
                       </span>
                       <button
                         type="button"
                         onClick={() => void handleCopyToken()}
-                        className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25"
+                        className="studio-pill hover:border-border-strong hover:text-heading"
                       >
                         {tokenCopied ? (
-                          <Check className="size-3 text-pousse" aria-hidden="true" />
+                          <Check className="size-3 text-success-text" aria-hidden="true" />
                         ) : (
                           <Copy className="size-3" aria-hidden="true" />
                         )}
@@ -2454,14 +2444,15 @@ export function LinkedInOutreachPanel({
                       readOnly
                       value={mintedToken}
                       onFocus={(e) => e.currentTarget.select()}
-                      className="w-full rounded-xl bg-black/35 px-3 py-2 font-mono text-xs text-white focus:outline-none"
+                      className="w-full rounded-[6px] border border-border-strong bg-card px-2.5 py-2 font-mono text-xs text-heading focus:border-primary focus:outline-none"
                     />
                     {bridge.detected ? (
-                      <button
-                        type="button"
+                      <Button
+                        size="sm"
+                        variant="primary"
                         disabled={autoPairing}
                         onClick={() => void handleAutoPair()}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-pousse px-3.5 py-2 text-xs font-bold text-averse hover:opacity-90 disabled:opacity-60"
+                        className="w-full"
                       >
                         {autoPairing ? (
                           <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -2469,16 +2460,16 @@ export function LinkedInOutreachPanel({
                           <Zap className="size-3.5" aria-hidden="true" />
                         )}
                         {autoPairSuccess ? 'Paired with Chrome Extension' : 'Auto-Pair Now'}
-                      </button>
+                      </Button>
                     ) : (
-                      <p className="text-[11px] text-white/80">
+                      <p className="text-[11px] text-muted-foreground">
                         Open the Elephant icon in Chrome, expand Connection Settings, paste this
                         token, and click Save &amp; Connect.
                       </p>
                     )}
                   </div>
                 ) : status?.active_token ? (
-                  <div className="space-y-1.5 rounded-2xl border border-border bg-background/60 p-3.5 text-xs">
+                  <div className="space-y-1.5 rounded-[8px] border border-border bg-surface-subtle/50 p-3.5 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-heading">Active Connect Token</span>
                       <span className="font-mono text-[11px] text-muted-foreground">
@@ -2518,34 +2509,36 @@ export function LinkedInOutreachPanel({
             </section>
 
             {/* STEP 3: Sync LinkedIn Now */}
-            <section className="flex flex-col justify-between space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+            <section className="studio-panel flex flex-col justify-between space-y-4 p-5">
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ardoise dark:text-pousse">
-                    <span className="inline-flex size-6 items-center justify-center rounded-full bg-averse font-mono text-xs text-pousse">
+                  <span className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <span className="inline-flex size-5 items-center justify-center rounded-[5px] bg-primary font-mono text-[11px] text-primary-foreground">
                       3
                     </span>
                     Verify &amp; Sync
                   </span>
-                  <span
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
-                      isConnected
-                        ? 'bg-pousse text-averse'
-                        : 'bg-bruine text-ardoise dark:bg-muted dark:text-muted-foreground',
-                    )}
-                  >
+                  <span className="studio-pill">
+                    <span
+                      className="studio-pill-dot"
+                      style={{
+                        background: isConnected ? 'var(--studio-green)' : 'var(--studio-gray)',
+                      }}
+                      aria-hidden="true"
+                    />
                     {isConnected ? 'Live' : 'Waiting for Sync'}
                   </span>
                 </div>
 
-                <h3 className="text-base font-bold text-heading">Sync Your LinkedIn Account</h3>
+                <h3 className="text-[14.5px] font-semibold text-heading">
+                  Sync Your LinkedIn Account
+                </h3>
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Pulls your connected LinkedIn identity and recent inbox threads so Automatic
                   Reach-Out can detect replies and run safely.
                 </p>
 
-                <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-3.5 text-xs">
+                <div className="space-y-2 rounded-[8px] border border-border bg-surface-subtle/50 p-3.5 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">LinkedIn Profile</span>
                     <span className="font-semibold text-heading">
@@ -2559,16 +2552,14 @@ export function LinkedInOutreachPanel({
                   ) : null}
                   <div className="flex items-center justify-between border-t border-border pt-2">
                     <span className="text-muted-foreground">Last Inbox Sync</span>
-                    <span className="font-mono text-[11px] text-foreground">
+                    <span className="font-mono text-[11px] tabular-nums text-foreground">
                       {formatRelativeTime(status?.account?.last_inbox_sync_at)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">Today&apos;s Activity</span>
-                    <span className="font-mono text-[11px] text-foreground">
-                      {status?.usage?.invites_today ?? 0}/{status?.usage?.daily_invite_limit ?? 20}{' '}
-                      invites · {status?.usage?.dms_today ?? 0}/{status?.usage?.daily_dm_limit ?? 40}{' '}
-                      messages
+                    <span className="font-mono text-[11px] tabular-nums text-foreground">
+                      {invitesToday}/{inviteLimit} invites · {dmsToday}/{dmLimit} messages
                     </span>
                   </div>
                 </div>
@@ -2587,20 +2578,22 @@ export function LinkedInOutreachPanel({
             </section>
           </div>
 
-          {/* Daily Pacing & Safety Controls */}
-          <section className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+          {/* Daily Pacing & Account Safety Controls + Live Safety Meter */}
+          <section className="studio-panel space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <Sliders className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                <Sliders className="size-4 text-primary" aria-hidden="true" />
                 <div>
-                  <h3 className="text-sm font-bold text-heading">Daily Pacing &amp; Account Safety</h3>
+                  <h3 className="text-[14px] font-semibold text-heading">
+                    Daily Pacing &amp; Account Safety
+                  </h3>
                   <p className="text-xs text-muted-foreground">
                     Keep your LinkedIn account healthy with natural daily limits and quiet hours.
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-3 rounded-full border border-border bg-background px-3.5 py-1.5 text-xs">
-                <span className="font-semibold text-heading">
+              <div className="inline-flex h-7 items-center gap-2.5 rounded-[6px] border border-border bg-surface-subtle/60 px-3 text-xs">
+                <span className="font-medium text-heading">
                   {isPaused ? 'Sending Paused' : 'Sending Active'}
                 </span>
                 <Switch
@@ -2619,13 +2612,61 @@ export function LinkedInOutreachPanel({
               </div>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4">
+            {/* Crisp Safety Meter Bar */}
+            <div className="grid gap-3 rounded-[8px] border border-border bg-surface-subtle/40 p-3.5 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-heading">Today&apos;s Invite Safety Meter</span>
+                  <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                    {invitesToday}/{inviteLimit} ({invitePct}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-border">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${invitePct}%`,
+                      background:
+                        invitePct >= 90
+                          ? 'var(--studio-red)'
+                          : invitePct >= 70
+                            ? 'var(--studio-amber)'
+                            : 'var(--primary)',
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-heading">Today&apos;s Message Safety Meter</span>
+                  <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                    {dmsToday}/{dmLimit} ({dmPct}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-border">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${dmPct}%`,
+                      background:
+                        dmPct >= 90
+                          ? 'var(--studio-red)'
+                          : dmPct >= 70
+                            ? 'var(--studio-amber)'
+                            : 'var(--studio-teal)',
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className="space-y-2 rounded-[8px] border border-border bg-surface-subtle/35 p-3.5">
                 <div className="flex items-center justify-between text-xs">
                   <Label htmlFor="pacing-invites" className="font-semibold text-heading">
                     Daily Connect Requests
                   </Label>
-                  <span className="font-mono font-bold text-averse dark:text-pousse">
+                  <span className="font-mono font-semibold tabular-nums text-primary">
                     {dailyInviteCap} / day
                   </span>
                 </div>
@@ -2636,17 +2677,17 @@ export function LinkedInOutreachPanel({
                   max={50}
                   value={dailyInviteCap}
                   onChange={(e) => setDailyInviteCap(Number(e.target.value))}
-                  className="w-full accent-averse"
+                  className="w-full accent-primary"
                 />
                 <p className="text-[11px] text-muted-foreground">Recommended: 15 to 25 per day</p>
               </div>
 
-              <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4">
+              <div className="space-y-2 rounded-[8px] border border-border bg-surface-subtle/35 p-3.5">
                 <div className="flex items-center justify-between text-xs">
                   <Label htmlFor="pacing-dms" className="font-semibold text-heading">
                     Daily Direct Messages
                   </Label>
-                  <span className="font-mono font-bold text-averse dark:text-pousse">
+                  <span className="font-mono font-semibold tabular-nums text-primary">
                     {dailyDmCap} / day
                   </span>
                 </div>
@@ -2657,17 +2698,17 @@ export function LinkedInOutreachPanel({
                   max={100}
                   value={dailyDmCap}
                   onChange={(e) => setDailyDmCap(Number(e.target.value))}
-                  className="w-full accent-averse"
+                  className="w-full accent-primary"
                 />
                 <p className="text-[11px] text-muted-foreground">Recommended: 30 to 50 per day</p>
               </div>
 
-              <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4">
+              <div className="space-y-2 rounded-[8px] border border-border bg-surface-subtle/35 p-3.5">
                 <div className="flex items-center justify-between text-xs">
                   <Label htmlFor="pacing-gap" className="font-semibold text-heading">
                     Pause Between Actions
                   </Label>
-                  <span className="font-mono font-bold text-averse dark:text-pousse">
+                  <span className="font-mono font-semibold tabular-nums text-primary">
                     {minGapSec}s
                   </span>
                 </div>
@@ -2679,7 +2720,7 @@ export function LinkedInOutreachPanel({
                   step={15}
                   value={minGapSec}
                   onChange={(e) => setMinGapSec(Number(e.target.value))}
-                  className="w-full accent-averse"
+                  className="w-full accent-primary"
                 />
                 <p className="text-[11px] text-muted-foreground">
                   Spaces out sends naturally in Chrome
@@ -2687,7 +2728,7 @@ export function LinkedInOutreachPanel({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3.5">
               <div className="flex flex-wrap items-center gap-3 text-xs">
                 <Switch
                   aria-label="Enable quiet hours"
@@ -2706,7 +2747,7 @@ export function LinkedInOutreachPanel({
                       onChange={(e) =>
                         setQuietStartUtc(Math.max(0, Math.min(23, Number(e.target.value) || 0)))
                       }
-                      className="h-8 w-16 text-center font-mono text-xs"
+                      className="h-8 w-16 rounded-[6px] text-center font-mono text-xs"
                     />
                     <span className="text-muted-foreground">to</span>
                     <Input
@@ -2718,7 +2759,7 @@ export function LinkedInOutreachPanel({
                       onChange={(e) =>
                         setQuietEndUtc(Math.max(0, Math.min(23, Number(e.target.value) || 0)))
                       }
-                      className="h-8 w-16 text-center font-mono text-xs"
+                      className="h-8 w-16 rounded-[6px] text-center font-mono text-xs"
                     />
                   </div>
                 ) : (
@@ -2739,16 +2780,16 @@ export function LinkedInOutreachPanel({
           </section>
 
           {/* Collapsible Recent Sync Activity */}
-          <section className="rounded-3xl border border-border bg-card shadow-(--shadow-card)">
+          <section className="studio-panel overflow-hidden">
             <button
               type="button"
               onClick={() => setActivityLogOpen((prev) => !prev)}
-              className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left"
+              className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-subtle/40"
             >
               <div className="flex items-center gap-2.5">
                 <Clock className="size-4 text-muted-foreground" aria-hidden="true" />
                 <div>
-                  <p className="text-sm font-bold text-heading">
+                  <p className="text-[13.5px] font-semibold text-heading">
                     Recent LinkedIn Activity ({jobs.length})
                   </p>
                   <p className="text-xs text-muted-foreground">
@@ -2764,7 +2805,7 @@ export function LinkedInOutreachPanel({
             </button>
 
             {activityLogOpen ? (
-              <div className="divide-y divide-border border-t border-border">
+              <div className="divide-y divide-divider border-t border-border">
                 {jobs.length === 0 ? (
                   <p className="p-5 text-center text-xs text-muted-foreground">
                     No LinkedIn actions queued yet.
@@ -2773,7 +2814,7 @@ export function LinkedInOutreachPanel({
                   jobs.slice(0, 20).map((job) => (
                     <div
                       key={job.id}
-                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs transition-colors hover:bg-surface-subtle/35"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -2789,7 +2830,7 @@ export function LinkedInOutreachPanel({
                         ) : null}
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-[10px] text-muted-foreground">
+                        <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
                           {formatRelativeTime(job.updated_at)}
                         </span>
                         {job.status === 'failed' ? (
@@ -2855,6 +2896,7 @@ export function LinkedInOutreachPanel({
                 placeholder="e.g. Series A SaaS Founders: Connect → Walkthrough → Call"
                 value={newSeqName}
                 onChange={(e) => setNewSeqName(e.target.value)}
+                className="h-9 rounded-[6px]"
               />
             </div>
 
@@ -2867,34 +2909,27 @@ export function LinkedInOutreachPanel({
                 placeholder="Founders, CTOs & VPs Sales"
                 value={newSeqPersona}
                 onChange={(e) => setNewSeqPersona(e.target.value)}
+                className="h-9 rounded-[6px]"
               />
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label className="text-xs">Sending Mode</Label>
-                <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-background p-1 text-xs">
+                <div className="studio-seg grid w-full grid-cols-2" role="group" aria-label="New sequence sending mode">
                   <button
                     type="button"
+                    data-active={newSeqMode === 'autopilot' ? 'true' : 'false'}
                     onClick={() => setNewSeqMode('autopilot')}
-                    className={cn(
-                      'rounded-lg py-2 font-semibold transition-colors',
-                      newSeqMode === 'autopilot'
-                        ? 'bg-pousse text-averse'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
+                    className="studio-seg-btn justify-center"
                   >
                     Autopilot
                   </button>
                   <button
                     type="button"
+                    data-active={newSeqMode === 'review_first' ? 'true' : 'false'}
                     onClick={() => setNewSeqMode('review_first')}
-                    className={cn(
-                      'rounded-lg py-2 font-semibold transition-colors',
-                      newSeqMode === 'review_first'
-                        ? 'bg-averse text-white'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
+                    className="studio-seg-btn justify-center"
                   >
                     Review First
                   </button>
@@ -2912,6 +2947,7 @@ export function LinkedInOutreachPanel({
                   max={100}
                   value={newSeqDailyCap}
                   onChange={(e) => setNewSeqDailyCap(e.target.value)}
+                  className="h-9 rounded-[6px]"
                 />
               </div>
             </div>

@@ -42,16 +42,9 @@ import {
   type PointerEvent,
 } from 'react';
 import { useSearchParams } from 'react-router';
+import { PageHeader } from '@/components/shell/PageHeader';
 import { DocumentPaper } from '@/components/sign/DocumentPaper';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
 import { cn } from '@/lib/cn';
 import {
@@ -79,6 +72,7 @@ import {
 } from '@/lib/docusign';
 import { useGtmContacts, useGtmPipelineBoard, useGtmPipelines } from '@/lib/gtm-v2';
 
+type StudioTab = 'agreements' | 'new' | 'templates' | 'audit';
 type CanvasTab = 'placer' | 'clauses' | 'audit' | 'certificate';
 type FilterStatus = 'all' | 'draft' | 'sent' | 'signed' | 'voided';
 
@@ -143,17 +137,17 @@ const AI_QUICK_PROMPTS: readonly string[] = [
 
 const MAX_PDF_UPLOAD_BYTES = 3 * 1024 * 1024;
 
-function statusBadgeClasses(status: SignEnvelopeStatus): string {
+function statusDotClass(status: SignEnvelopeStatus): string {
   switch (status) {
     case 'signed':
-      return 'bg-[#C7DF4E] text-[#16232A]';
+      return 'bg-[var(--studio-green)]';
     case 'sent':
     case 'viewed':
-      return 'bg-[#FFE5D5] text-[#16232A] border border-[#FF9A62]/60';
+      return 'bg-[var(--studio-amber)]';
     case 'voided':
-      return 'bg-[#FDECEA] text-[#B42318]';
+      return 'bg-[var(--studio-red)]';
     default:
-      return 'bg-[#E9EEEA] text-[#16232A] border border-[#CCD5D0]';
+      return 'bg-[var(--studio-gray)]';
   }
 }
 
@@ -203,14 +197,6 @@ function readPdfFileAsDataUrl(file: File): Promise<string> {
 }
 
 export function SignStudioPage() {
-  useEffect(() => {
-    const previous = document.title;
-    document.title = 'Elephant Sign · Elephant';
-    return () => {
-      document.title = previous;
-    };
-  }, []);
-
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedEnvelopeId = searchParams.get('envelope');
 
@@ -237,6 +223,7 @@ export function SignStudioPage() {
   const crmContacts = contactsQuery.data ?? [];
   const crmDeals = dealsQuery.data ?? [];
 
+  const [studioTab, setStudioTab] = useState<StudioTab>('agreements');
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(requestedEnvelopeId);
@@ -263,7 +250,7 @@ export function SignStudioPage() {
 
   const certQuery = useSignCertificate(
     activeEnvelope?.id ?? null,
-    canvasTab === 'certificate' || activeEnvelope?.status === 'signed',
+    studioTab === 'audit' || canvasTab === 'certificate' || activeEnvelope?.status === 'signed',
   );
 
   // Local editable draft state synchronized when switching envelopes
@@ -280,6 +267,7 @@ export function SignStudioPage() {
   const [isDirty, setIsDirty] = useState(false);
 
   const hydratedEnvelopeKeyRef = useRef<string>('');
+  const studioCanvasRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!activeEnvelope) return;
@@ -345,8 +333,7 @@ export function SignStudioPage() {
   const [confirmVoidOpen, setConfirmVoidOpen] = useState(false);
   const [voidReason, setVoidReason] = useState('');
 
-  // Create New Agreement Modal state
-  const [createModalOpen, setCreateModalOpen] = useState(false);
+  // New Agreement Composer state
   const [createTemplateKind, setCreateTemplateKind] = useState<SignTemplateKind>('order_form');
   const [createTitle, setCreateTitle] = useState('');
   const [createCompany, setCreateCompany] = useState('');
@@ -389,7 +376,7 @@ export function SignStudioPage() {
     });
   }, [envelopes, filterStatus, searchTerm]);
 
-  const selectEnvelope = (id: string) => {
+  const selectEnvelope = (id: string, scrollToCanvas = false) => {
     setSelectedId(id);
     setSelectedFieldId(null);
     setActiveTool(null);
@@ -399,6 +386,11 @@ export function SignStudioPage() {
       next.set('envelope', id);
       return next;
     });
+    if (scrollToCanvas) {
+      window.setTimeout(() => {
+        studioCanvasRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    }
   };
 
   const buildUpdatePayload = useCallback(() => {
@@ -579,7 +571,7 @@ export function SignStudioPage() {
       setCreateDealId('');
       setCreatePdfDataUrl(null);
       setCreatePdfFilename(null);
-      setCreateModalOpen(true);
+      setStudioTab('new');
       return;
     }
 
@@ -603,7 +595,8 @@ export function SignStudioPage() {
         company_name: firstContact ? undefined : 'New Enterprise Counterparty',
         signers,
       });
-      selectEnvelope(res.envelope.id);
+      selectEnvelope(res.envelope.id, true);
+      setStudioTab('agreements');
       setCanvasTab('placer');
       toast.success({ title: `Created ${res.envelope.title}` });
     } catch (err) {
@@ -614,7 +607,7 @@ export function SignStudioPage() {
     }
   };
 
-  const handleCreateFromModal = async () => {
+  const handleCreateAgreement = async () => {
     const parsedVal = createDealValue.trim()
       ? Number(createDealValue.replace(/[^0-9.]/g, ''))
       : null;
@@ -642,7 +635,6 @@ export function SignStudioPage() {
         pdf_filename: createPdfFilename,
         signers,
       });
-      setCreateModalOpen(false);
       setCreateTitle('');
       setCreateCompany('');
       setCreateDealValue('');
@@ -651,7 +643,8 @@ export function SignStudioPage() {
       setCreateSignerEmail('');
       setCreatePdfDataUrl(null);
       setCreatePdfFilename(null);
-      selectEnvelope(res.envelope.id);
+      selectEnvelope(res.envelope.id, true);
+      setStudioTab('agreements');
       setCanvasTab('placer');
       toast.success({ title: `Created "${res.envelope.title}"` });
     } catch (err) {
@@ -888,1611 +881,1703 @@ export function SignStudioPage() {
     activeEnvelope?.signers.find((s) => Boolean(s.token)) ??
     null;
 
-  return (
-    <div className="mx-auto flex w-full max-w-[1620px] flex-col gap-5 pb-10">
-      {/* Studio Top Header */}
-      <header className="flex flex-wrap items-end justify-between gap-4">
+  const renderAuditTimelinePanel = () => (
+    <section className="studio-panel">
+      <div className="studio-panel-h flex-wrap justify-between border-b border-divider">
         <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#CCD5D0] bg-white px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#16232A]">
-            <ShieldCheck className="size-3.5 text-[#16232A]" aria-hidden="true" />
-            E-Signature Studio · Rain
-          </div>
-          <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-[#16232A] sm:text-4xl">
-            Elephant Sign
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-[#5B6B70]">
-            Upload a PDF or start from a template, place signature fields visually, and send a verified signing link.
+          <h2>Immutable Envelope Audit Trail</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Every creation, edit, dispatch, recipient view, consent acceptance, and SHA-256 seal
+            event.
           </p>
         </div>
+        <span className="studio-pill font-mono text-[11px]">
+          {activeEvents.length} recorded {activeEvents.length === 1 ? 'event' : 'events'}
+        </span>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {primaryLiveSigner?.token &&
-          (activeEnvelope?.status === 'sent' || activeEnvelope?.status === 'viewed') ? (
-            <a
-              href={`/esign/${encodeURIComponent(primaryLiveSigner.token)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-11 items-center gap-2 rounded-full bg-[#C7DF4E] px-5 text-sm font-semibold text-[#16232A] no-underline shadow-sm transition-all hover:brightness-95"
-            >
-              <ExternalLink className="size-4" aria-hidden="true" />
-              Open Live Signing Room
-            </a>
-          ) : null}
-          <Button
-            onClick={() => {
-              setCreateTemplateKind('order_form');
-              setCreateModalOpen(true);
-            }}
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            New Agreement
-          </Button>
-        </div>
-      </header>
-
-      {/* Top KPI Bar */}
-      <section aria-label="Agreement metrics" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-[#CCD5D0] bg-white px-4 py-3.5 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-[#5B6B70]">
-            <span>Total Signed Value</span>
-            <span className="inline-flex size-7 items-center justify-center rounded-full bg-[#C7DF4E] text-[#16232A]">
-              <Award className="size-3.5" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#16232A]">
-            {formatEurValue(summary.total_signed_value_eur)}
-          </div>
-          <p className="mt-0.5 text-xs text-[#5B6B70]">
-            {summary.signed} sealed {summary.signed === 1 ? 'agreement' : 'agreements'}
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-[#CCD5D0] bg-white px-4 py-3.5 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-[#5B6B70]">
-            <span>Awaiting Signature</span>
-            <span className="inline-flex size-7 items-center justify-center rounded-full bg-[#FFE5D5] text-[#16232A]">
-              <Clock className="size-3.5" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#16232A]">
-            {summary.awaiting_signature}
-          </div>
-          <p className="mt-0.5 text-xs text-[#5B6B70]">
-            {formatEurValue(summary.total_pipeline_value_eur)} active envelope value
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-[#CCD5D0] bg-white px-4 py-3.5 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-[#5B6B70]">
-            <span>Drafts Ready</span>
-            <span className="inline-flex size-7 items-center justify-center rounded-full bg-[#E9EEEA] text-[#16232A]">
-              <FileText className="size-3.5" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#16232A]">
-            {summary.draft}
-          </div>
-          <p className="mt-0.5 text-xs text-[#5B6B70]">
-            Editable clauses &amp; interactive field placer
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-[#16232A] bg-[#16232A] px-4 py-3.5 text-white shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-[#E9EEEA]/80">
-            <span>Completion Rate</span>
-            <span className="inline-flex size-7 items-center justify-center rounded-full bg-[#C7DF4E] text-[#16232A]">
-              <ShieldCheck className="size-3.5" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="mt-1.5 font-display text-2xl font-bold tabular-nums text-white">
-            {summary.completion_rate_pct}%
-          </div>
-          <p className="mt-0.5 text-xs text-[#C7DF4E]">
-            eIDAS &amp; ESIGN SHA-256 verified seals
-          </p>
-        </div>
-      </section>
-
-      {/* Filter Pills + Search */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CCD5D0] bg-white px-3.5 py-2.5 shadow-xs">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by status">
-          {(
-            [
-              { id: 'all', label: 'All', count: summary.total },
-              { id: 'draft', label: 'Draft', count: summary.draft },
-              { id: 'sent', label: 'Sent', count: summary.awaiting_signature },
-              { id: 'signed', label: 'Signed', count: summary.signed },
-              { id: 'voided', label: 'Voided', count: summary.voided },
-            ] as const
-          ).map((pill) => {
-            const active = filterStatus === pill.id;
-            return (
-              <button
-                key={pill.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setFilterStatus(pill.id)}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors',
-                  active
-                    ? 'bg-[#16232A] text-white'
-                    : 'bg-[#E9EEEA]/70 text-[#5B6B70] hover:bg-[#E9EEEA] hover:text-[#16232A]',
-                )}
-              >
-                <span>{pill.label}</span>
+      <div className="p-4">
+        {activeEvents.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No audit events recorded yet.</p>
+        ) : (
+          <div className="studio-feed-lined">
+            {activeEvents.map((ev) => (
+              <div key={ev.id} className="studio-feed-item">
                 <span
+                  aria-hidden="true"
                   className={cn(
-                    'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
-                    active ? 'bg-white/15 text-[#C7DF4E]' : 'bg-white text-[#5B6B70]',
+                    'mt-1.5 inline-flex size-[22px] shrink-0 items-center justify-center rounded-full border border-border bg-card',
                   )}
                 >
-                  {pill.count}
+                  <span
+                    className={cn(
+                      'size-2 rounded-full',
+                      ev.event_type === 'envelope.completed' ||
+                        ev.event_type === 'recipient.signed'
+                        ? 'bg-[var(--studio-green)]'
+                        : ev.event_type === 'envelope.voided'
+                          ? 'bg-[var(--studio-red)]'
+                          : 'bg-primary',
+                    )}
+                  />
                 </span>
+                <div className="min-w-0 flex-1 rounded-[8px] border border-border bg-surface-subtle/50 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="studio-pill font-mono text-[10.5px]">{ev.event_type}</span>
+                      <span className="text-xs font-semibold text-heading">{ev.actor_name}</span>
+                      {ev.actor_email ? (
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          {ev.actor_email}
+                        </span>
+                      ) : null}
+                    </div>
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      {formatSignTimestamp(ev.created_at)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-foreground">{ev.detail}</p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-3 font-mono text-[10.5px] text-muted-foreground">
+                    <span>Doc SHA-256: {ev.document_sha256.slice(0, 16)}...</span>
+                    {ev.ip_prefix ? <span>Network: {ev.ip_prefix}</span> : null}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+
+  const renderCertificatePanel = () => {
+    if (!activeEnvelope) return null;
+    return (
+      <section className="studio-panel overflow-hidden">
+        <div className="studio-panel-h flex-wrap justify-between border-b border-divider">
+          <div>
+            <p className="font-mono text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground">
+              Elephant Sign · Rain
+            </p>
+            <h2 className="mt-0.5">Certificate of Completion</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">{activeEnvelope.title}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button size="sm" variant="primary" asChild>
+              <a
+                href={`/api/v2/gtm/sign/envelopes/${encodeURIComponent(activeEnvelope.id)}/sealed-pdf`}
+                download
+              >
+                <Download className="size-3.5" aria-hidden="true" />
+                Download Sealed PDF
+              </a>
+            </Button>
+            {certQuery.data?.certificate ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => downloadCertificateHtml(certQuery.data!.certificate)}
+                >
+                  <Download className="size-3.5" aria-hidden="true" />
+                  HTML Certificate
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => downloadCertificateJson(certQuery.data!.certificate)}
+                >
+                  JSON Proof
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => window.print()}>
+                  <Printer className="size-3.5" aria-hidden="true" />
+                  Print
+                </Button>
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        {certQuery.isPending ? (
+          <div className="p-6 text-xs text-muted-foreground">
+            Computing cryptographic verification certificate...
+          </div>
+        ) : certQuery.data?.certificate ? (
+          <div className="flex flex-col gap-4 p-4">
+            {/* Integrity Banner */}
+            <div
+              className={cn(
+                'flex flex-wrap items-center justify-between gap-3 rounded-[8px] border p-3.5',
+                certQuery.data.certificate.verified
+                  ? 'border-success-text/25 bg-success-soft text-success-text'
+                  : 'border-warning-text/25 bg-warning-soft text-warning-text',
+              )}
+            >
+              <div className="flex items-center gap-2.5">
+                {certQuery.data.certificate.verified ? (
+                  <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <Clock className="size-4 shrink-0" aria-hidden="true" />
+                )}
+                <div>
+                  <div className="text-[13px] font-semibold">
+                    {certQuery.data.certificate.verified
+                      ? 'Tamper-Evident Cryptographic Seal Verified'
+                      : `Envelope Status: ${statusDisplayLabel(certQuery.data.certificate.status)}`}
+                  </div>
+                  <p className="text-xs opacity-90">
+                    {certQuery.data.certificate.verified
+                      ? 'Recomputed SHA-256 document hash and completion seal match stored cryptographic proofs.'
+                      : 'Final completion seal is computed once every assigned signatory completes signing.'}
+                  </p>
+                </div>
+              </div>
+              <span className="font-mono text-xs font-semibold">
+                {certQuery.data.certificate.certificate_id}
+              </span>
+            </div>
+
+            {/* Cryptographic Hashes */}
+            <div className="grid gap-3 rounded-[8px] border border-border bg-surface-subtle/60 p-3.5">
+              <div>
+                <div className="flex items-center justify-between font-mono text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                  <span>Document SHA-256 Fingerprint</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyText(certQuery.data!.certificate.document_sha256, 'Document SHA-256')
+                    }
+                    className="inline-flex items-center gap-1 text-link hover:underline"
+                  >
+                    <Copy className="size-3" aria-hidden="true" />
+                    Copy
+                  </button>
+                </div>
+                <code className="mt-1 block break-all font-mono text-xs text-heading">
+                  {certQuery.data.certificate.document_sha256}
+                </code>
+              </div>
+
+              <div className="border-t border-divider pt-3">
+                <div className="flex items-center justify-between font-mono text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                  <span>Completion Seal SHA-256</span>
+                  {certQuery.data.certificate.completion_sha256 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyText(
+                          certQuery.data!.certificate.completion_sha256!,
+                          'Completion Seal SHA-256',
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-link hover:underline"
+                    >
+                      <Copy className="size-3" aria-hidden="true" />
+                      Copy
+                    </button>
+                  ) : null}
+                </div>
+                <code className="mt-1 block break-all font-mono text-xs text-heading">
+                  {certQuery.data.certificate.completion_sha256 ??
+                    'Pending final execution by all signatories'}
+                </code>
+              </div>
+            </div>
+
+            {/* Signer Evidence List */}
+            <div>
+              <h3 className="mb-2.5 text-[13px] font-semibold text-heading">
+                Signatory Verification Evidence
+              </h3>
+              <div className="grid gap-2.5">
+                {certQuery.data.certificate.signers.map((signer) => (
+                  <div
+                    key={signer.id}
+                    className="grid gap-3 rounded-[8px] border border-border bg-card p-3.5 sm:grid-cols-[1fr_200px]"
+                  >
+                    <div className="space-y-1 text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-heading">{signer.name}</span>
+                        <span className="studio-pill text-[10.5px]">{signer.role}</span>
+                      </div>
+                      <div className="font-mono text-[11px] text-muted-foreground">
+                        {signer.email}
+                      </div>
+                      <div className="pt-0.5 text-foreground">
+                        Signed: <strong>{formatSignTimestamp(signer.signed_at)}</strong> | Consent:{' '}
+                        <strong>{signer.consent_accepted ? 'Accepted' : 'Pending'}</strong>
+                      </div>
+                      {signer.ip_prefix ? (
+                        <div className="font-mono text-[11px] text-muted-foreground">
+                          Network: {signer.ip_prefix} | Method: {signer.signature_type ?? 'pending'}
+                        </div>
+                      ) : null}
+                      {signer.proof_sha256 ? (
+                        <div className="break-all font-mono text-[10.5px] text-muted-foreground">
+                          Signer Proof: {signer.proof_sha256}
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center justify-center rounded-[6px] border border-border bg-surface-subtle/50 p-2">
+                      {signer.signature_data_url ? (
+                        <img
+                          src={signer.signature_data_url}
+                          alt={`Signature of ${signer.name}`}
+                          className="max-h-14 max-w-full object-contain"
+                        />
+                      ) : (
+                        <span className="text-[11px] text-muted-foreground">Signature pending</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </section>
+    );
+  };
+
+  return (
+    <div className="space-y-5 pb-10">
+      <PageHeader
+        title="Elephant Sign"
+        description="Upload a PDF or start from a vetted Rain template, place signature fields visually, and send a cryptographically verified signing link."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {primaryLiveSigner?.token &&
+            (activeEnvelope?.status === 'sent' || activeEnvelope?.status === 'viewed') ? (
+              <Button size="sm" variant="secondary" asChild>
+                <a
+                  href={`/esign/${encodeURIComponent(primaryLiveSigner.token)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <ExternalLink className="size-3.5" aria-hidden="true" />
+                  Open Live Signing Room
+                </a>
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                setCreateTemplateKind('order_form');
+                setStudioTab('new');
+              }}
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+              New Agreement
+            </Button>
+          </div>
+        }
+      />
+
+      {/* Connected 4-Column Hairline Stat Strip */}
+      <section aria-label="Agreement metrics" className="studio-stats">
+        <article className="studio-stat">
+          <p className="studio-stat-k">
+            <FileText className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            <span>Active Envelopes</span>
+          </p>
+          <p className="studio-stat-v">{summary.total}</p>
+          <p className="studio-stat-d">
+            {summary.draft} {summary.draft === 1 ? 'draft' : 'drafts'} ·{' '}
+            {formatEurValue(summary.total_pipeline_value_eur)} pipeline
+          </p>
+        </article>
+
+        <article className="studio-stat">
+          <div className="flex items-center justify-between gap-2">
+            <p className="studio-stat-k">
+              <Award className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>Completed &amp; Sealed</span>
+            </p>
+            <span className="studio-pill">
+              <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
+              {summary.signed} sealed
+            </span>
+          </div>
+          <p className="studio-stat-v">{formatEurValue(summary.total_signed_value_eur)}</p>
+          <p className="studio-stat-d">Verified closed agreement value</p>
+        </article>
+
+        <article className="studio-stat">
+          <div className="flex items-center justify-between gap-2">
+            <p className="studio-stat-k">
+              <Clock className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>Awaiting Signers</span>
+            </p>
+            {summary.awaiting_signature > 0 ? (
+              <span className="studio-pill">
+                <span className="studio-pill-dot bg-[var(--studio-amber)]" aria-hidden="true" />
+                In Flight
+              </span>
+            ) : null}
+          </div>
+          <p className="studio-stat-v">{summary.awaiting_signature}</p>
+          <p className="studio-stat-d">
+            {summary.sent} sent · {summary.viewed} viewed by counterparty
+          </p>
+        </article>
+
+        <article className="studio-stat">
+          <div className="flex items-center justify-between gap-2">
+            <p className="studio-stat-k">
+              <ShieldCheck className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>Sealed PDF Audit Chains</span>
+            </p>
+            <span className="studio-pill font-mono text-[10.5px]">SHA-256</span>
+          </div>
+          <p className="studio-stat-v">{summary.completion_rate_pct}%</p>
+          <p className="studio-stat-d">eIDAS &amp; ESIGN cryptographic completion seals</p>
+        </article>
+      </section>
+
+      {/* Top Studio Mode Switcher (.studio-seg) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="studio-seg" role="tablist" aria-label="E-Signature workspace sections">
+          {(
+            [
+              { id: 'agreements', label: `Agreements (${envelopes.length})`, icon: FileSignature },
+              { id: 'new', label: 'New Agreement', icon: FilePlus2 },
+              { id: 'templates', label: `Templates (${SIGN_TEMPLATE_META.length})`, icon: FileText },
+              { id: 'audit', label: 'Audit Trail', icon: History },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = studioTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-active={active}
+                onClick={() => setStudioTab(tab.id)}
+                className="studio-seg-btn"
+              >
+                <Icon className="size-3.5" aria-hidden="true" />
+                <span>{tab.label}</span>
               </button>
             );
           })}
         </div>
-        <div className="relative w-full sm:w-72">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#5B6B70]"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search agreements or signers..."
-            className="h-9 w-full rounded-full border border-[#CCD5D0] bg-[#E9EEEA]/40 pl-9 pr-3 text-xs text-[#16232A] placeholder:text-[#5B6B70] focus-visible:outline-2 focus-visible:outline-[#16232A]"
-          />
-        </div>
+
+        {activeEnvelope ? (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="studio-pill">
+              <span
+                className={cn('studio-pill-dot', statusDotClass(activeEnvelope.status))}
+                aria-hidden="true"
+              />
+              {statusDisplayLabel(activeEnvelope.status)}
+            </span>
+            <span className="max-w-[260px] truncate font-medium text-heading">
+              {activeEnvelope.title}
+            </span>
+          </div>
+        ) : null}
       </div>
 
-      {/* Main 3-Column Split Studio Workspace */}
-      <div className="grid items-start gap-5 xl:grid-cols-[260px_minmax(0,1fr)_270px]">
-        {/* LEFT RAIL: Agreements List + 1-Click Templates */}
-        <aside className="flex flex-col gap-4">
-          <section className="rounded-3xl border border-[#CCD5D0] bg-white p-3.5 shadow-sm">
-            <div className="mb-3 flex items-center justify-between px-0.5">
-              <h2 className="font-display text-sm font-bold text-[#16232A]">Agreements</h2>
-              <span className="font-mono text-[11px] text-[#5B6B70]">
-                {filteredEnvelopes.length} shown
-              </span>
-            </div>
-
-            {envelopesQuery.isPending ? (
-              <div className="space-y-2.5">
-                {[1, 2, 3].map((idx) => (
-                  <div key={idx} className="h-24 animate-pulse rounded-2xl bg-[#E9EEEA]" />
-                ))}
-              </div>
-            ) : filteredEnvelopes.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#CCD5D0] p-5 text-center text-xs text-[#5B6B70]">
-                No agreements match this filter. Pick a template below to create one.
-              </div>
-            ) : (
-              <ul className="flex max-h-[480px] flex-col gap-2 overflow-y-auto pr-0.5">
-                {filteredEnvelopes.map((env) => {
-                  const selected = env.id === activeEnvelope?.id;
-                  return (
-                    <li key={env.id}>
-                      <button
-                        type="button"
-                        onClick={() => selectEnvelope(env.id)}
-                        className={cn(
-                          'w-full rounded-2xl border p-3 text-left transition-all',
-                          selected
-                            ? 'border-[#16232A] bg-[#16232A] text-white shadow-sm'
-                            : 'border-[#CCD5D0] bg-white text-[#16232A] hover:border-[#16232A]/60 hover:bg-[#E9EEEA]/40',
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="line-clamp-2 text-xs font-semibold leading-snug">
-                            {env.title}
-                          </span>
-                          <span
-                            className={cn(
-                              'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider',
-                              statusBadgeClasses(env.status),
-                            )}
-                          >
-                            {statusDisplayLabel(env.status)}
-                          </span>
-                        </div>
-
-                        <div
-                          className={cn(
-                            'mt-2 flex items-center justify-between gap-2 text-[11px]',
-                            selected ? 'text-[#E9EEEA]/80' : 'text-[#5B6B70]',
-                          )}
-                        >
-                          <span className="truncate">{env.company_name || 'Rain Agreement'}</span>
-                          {typeof env.deal_value_eur === 'number' ? (
-                            <span
-                              className={cn(
-                                'shrink-0 font-mono font-semibold',
-                                selected ? 'text-[#C7DF4E]' : 'text-[#16232A]',
-                              )}
-                            >
-                              {formatEurValue(env.deal_value_eur)}
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <div className="mt-2.5 flex items-center justify-between gap-2">
-                          <div className="flex min-w-0 flex-wrap items-center gap-1">
-                            {env.signers.length === 0 ? (
-                              <span
-                                className={cn(
-                                  'text-[10px]',
-                                  selected ? 'text-[#E9EEEA]/70' : 'text-[#5B6B70]',
-                                )}
-                              >
-                                No signers yet
-                              </span>
-                            ) : (
-                              env.signers.map((s) => (
-                                <span
-                                  key={s.id}
-                                  title={`${s.name} (${s.status})`}
-                                  className={cn(
-                                    'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium',
-                                    s.status === 'signed'
-                                      ? 'bg-[#C7DF4E] text-[#16232A]'
-                                      : 'bg-[#FFE5D5] text-[#16232A]',
-                                  )}
-                                >
-                                  <span
-                                    className={cn(
-                                      'size-1.5 rounded-full',
-                                      s.status === 'signed' ? 'bg-[#16232A]' : 'bg-[#FF9A62]',
-                                    )}
-                                  />
-                                  {s.name.split(' ')[0]}
-                                </span>
-                              ))
-                            )}
-                          </div>
-                          <span
-                            className={cn(
-                              'shrink-0 font-mono text-[10px]',
-                              selected ? 'text-[#E9EEEA]/75' : 'text-[#5B6B70]',
-                            )}
-                          >
-                            {env.fields.length} {env.fields.length === 1 ? 'field' : 'fields'}
-                          </span>
-                        </div>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
-          {/* 1-Click Create from Template Cards */}
-          <section className="rounded-3xl border border-[#CCD5D0] bg-white p-3.5 shadow-sm">
-            <div className="mb-3 flex items-center gap-2 px-0.5">
-              <FilePlus2 className="size-4 text-[#16232A]" aria-hidden="true" />
-              <h2 className="font-display text-sm font-bold text-[#16232A]">
-                Create from Template
-              </h2>
-            </div>
-            <div className="grid gap-2">
-              {SIGN_TEMPLATE_META.map((tpl) => (
-                <button
-                  key={tpl.kind}
-                  type="button"
-                  disabled={createMutation.isPending}
-                  onClick={() => void handleQuickTemplateCreate(tpl.kind)}
-                  className="group flex items-start justify-between gap-2 rounded-2xl border border-[#CCD5D0] bg-[#E9EEEA]/35 p-2.5 text-left transition-all hover:border-[#16232A] hover:bg-[#EEF5C7]/50 disabled:opacity-55"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[#16232A]">{tpl.label}</div>
-                    <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[#5B6B70]">
-                      {tpl.summary}
-                    </p>
-                  </div>
-                  <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-white text-[#16232A] shadow-xs group-hover:bg-[#16232A] group-hover:text-[#C7DF4E]">
-                    {tpl.kind === 'custom_pdf' ? (
-                      <FileUp className="size-3.5" aria-hidden="true" />
-                    ) : (
-                      <Plus className="size-3.5" aria-hidden="true" />
-                    )}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        </aside>
-
-        {/* CENTER INTERACTIVE DOCUMENT CANVAS */}
-        <main className="flex min-w-0 flex-col gap-4">
-          {!activeEnvelope ? (
-            <div className="flex min-h-[520px] flex-col items-center justify-center gap-3 rounded-3xl border border-[#CCD5D0] bg-white p-10 text-center">
-              <FileSignature className="size-10 text-[#5B6B70]" aria-hidden="true" />
-              <h2 className="font-display text-xl font-bold text-[#16232A]">
-                Select or create an agreement
-              </h2>
-              <p className="max-w-md text-sm text-[#5B6B70]">
-                Choose an existing Rain agreement from the rail or launch a new template to place signature fields.
-              </p>
-              <Button onClick={() => setCreateModalOpen(true)}>
-                <Plus className="size-4" aria-hidden="true" />
-                New Agreement
-              </Button>
-            </div>
-          ) : (
-            <>
-              {/* Center Mode Switcher Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CCD5D0] bg-white p-2.5 shadow-sm">
-                <div className="flex flex-wrap items-center gap-1" role="tablist">
+      {/* TAB 1: AGREEMENTS TABLE + SERENE DOCUMENT CANVAS */}
+      {studioTab === 'agreements' ? (
+        <div className="space-y-5">
+          {/* Envelopes Table Panel */}
+          <section className="studio-panel overflow-hidden">
+            <div className="studio-panel-h flex-wrap justify-between border-b border-divider">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2>Agreements</h2>
+                <div className="studio-seg" role="group" aria-label="Filter by status">
                   {(
                     [
-                      { id: 'placer', label: 'Visual Field Placer', icon: Move },
-                      { id: 'clauses', label: 'Edit Clauses + AI', icon: Sparkles },
-                      { id: 'audit', label: `Audit Trail (${activeEvents.length})`, icon: History },
-                      { id: 'certificate', label: 'SHA-256 Certificate', icon: ShieldCheck },
+                      { id: 'all', label: 'All', count: summary.total },
+                      { id: 'draft', label: 'Draft', count: summary.draft },
+                      { id: 'sent', label: 'Sent', count: summary.awaiting_signature },
+                      { id: 'signed', label: 'Signed', count: summary.signed },
+                      { id: 'voided', label: 'Voided', count: summary.voided },
                     ] as const
-                  ).map((tab) => {
-                    const Icon = tab.icon;
-                    const active = canvasTab === tab.id;
+                  ).map((pill) => {
+                    const active = filterStatus === pill.id;
                     return (
                       <button
-                        key={tab.id}
+                        key={pill.id}
                         type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setCanvasTab(tab.id)}
-                        className={cn(
-                          'inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors',
-                          active
-                            ? 'bg-[#16232A] text-white'
-                            : 'text-[#5B6B70] hover:bg-[#E9EEEA] hover:text-[#16232A]',
-                        )}
+                        aria-pressed={active}
+                        data-active={active}
+                        onClick={() => setFilterStatus(pill.id)}
+                        className="studio-seg-btn"
                       >
-                        <Icon className="size-3.5" aria-hidden="true" />
-                        {tab.label}
+                        <span>{pill.label}</span>
+                        <span className="font-mono text-[10.5px] tabular-nums opacity-75">
+                          {pill.count}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
-
-                <div className="flex items-center gap-2 pr-1">
-                  {isDirty ? (
-                    <span className="rounded-full bg-[#FFE5D5] px-2.5 py-1 text-[11px] font-semibold text-[#16232A]">
-                      Unsaved edits
-                    </span>
-                  ) : (
-                    <span className="font-mono text-[11px] text-[#5B6B70]">
-                      SHA {activeEnvelope.document_sha256.slice(0, 10)}
-                    </span>
-                  )}
-                </div>
               </div>
 
-              {/* TAB 1: VISUAL FIELD PLACER */}
-              {canvasTab === 'placer' ? (
-                <div className="flex flex-col gap-3">
-                  {/* Field Tool Palette */}
-                  <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#CCD5D0] bg-white px-4 py-3 shadow-sm">
-                    {isDraftEditable ? (
-                      <>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="mr-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#5B6B70]">
-                            Place Field:
-                          </span>
-                          {FIELD_TOOLS.map((tool) => {
-                            const Icon = tool.icon;
-                            const active = activeTool === tool.kind;
-                            return (
-                              <button
-                                key={tool.kind}
-                                type="button"
-                                onClick={() =>
-                                  setActiveTool((curr) => (curr === tool.kind ? null : tool.kind))
-                                }
-                                className={cn(
-                                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all',
-                                  active
-                                    ? 'border-[#16232A] bg-[#FF9A62] text-[#16232A] shadow-xs'
-                                    : 'border-[#CCD5D0] bg-[#E9EEEA]/50 text-[#16232A] hover:border-[#16232A] hover:bg-[#E9EEEA]',
-                                )}
-                              >
-                                <Icon className="size-3.5" aria-hidden="true" />
-                                {tool.label}
-                              </button>
-                            );
-                          })}
-                        </div>
+              <div className="relative w-full sm:w-64">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Search agreements or signers..."
+                  className="h-8 w-full rounded-[6px] border border-input bg-background pl-8 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-ring"
+                />
+              </div>
+            </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          {draftSigners.length > 0 ? (
+            {envelopesQuery.isPending ? (
+              <div className="space-y-2 p-4">
+                {[1, 2, 3].map((idx) => (
+                  <div key={idx} className="h-10 animate-pulse rounded-[6px] bg-surface-subtle" />
+                ))}
+              </div>
+            ) : filteredEnvelopes.length === 0 ? (
+              <div className="p-8 text-center">
+                <p className="text-[13px] font-medium text-heading">
+                  No agreements match this filter.
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Launch a vetted Rain template or upload a PDF to prepare a new signing envelope.
+                </p>
+                <div className="mt-3 flex justify-center gap-2">
+                  <Button size="sm" onClick={() => setStudioTab('new')}>
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    New Agreement
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => setStudioTab('templates')}>
+                    Browse Templates
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="studio-tbl min-w-[780px]">
+                  <thead>
+                    <tr>
+                      <th>Agreement</th>
+                      <th>Counterparty</th>
+                      <th>Signers</th>
+                      <th>Status</th>
+                      <th>Value</th>
+                      <th className="text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredEnvelopes.map((env) => {
+                      const selected = env.id === activeEnvelope?.id;
+                      const liveToken =
+                        env.signers.find((s) => Boolean(s.token) && s.status !== 'signed')?.token ??
+                        env.signers.find((s) => Boolean(s.token))?.token ??
+                        null;
+                      return (
+                        <tr
+                          key={env.id}
+                          onClick={() => selectEnvelope(env.id)}
+                          className={cn(
+                            'cursor-pointer',
+                            selected && 'bg-surface-subtle/80',
+                          )}
+                        >
+                          <td className="py-2">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={cn(
+                                  'size-1.5 shrink-0 rounded-full',
+                                  selected ? 'bg-primary' : 'bg-transparent',
+                                )}
+                                aria-hidden="true"
+                              />
+                              <div className="min-w-0">
+                                <p className="max-w-[260px] truncate font-medium text-heading">
+                                  {env.title}
+                                </p>
+                                <p className="font-mono text-[10.5px] text-muted-foreground">
+                                  {env.fields.length} {env.fields.length === 1 ? 'field' : 'fields'}{' '}
+                                  · SHA {env.document_sha256.slice(0, 8)}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="text-xs text-foreground">
+                            {env.company_name || 'Rain Agreement'}
+                          </td>
+                          <td>
+                            {env.signers.length === 0 ? (
+                              <span className="text-xs text-muted-foreground">No signers</span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {env.signers.map((s) => (
+                                  <span
+                                    key={s.id}
+                                    title={`${s.name} (${s.status})`}
+                                    className="studio-pill text-[11px]"
+                                  >
+                                    <span
+                                      className={cn(
+                                        'studio-pill-dot',
+                                        s.status === 'signed'
+                                          ? 'bg-[var(--studio-green)]'
+                                          : s.status === 'viewed'
+                                            ? 'bg-[var(--studio-amber)]'
+                                            : 'bg-[var(--studio-gray)]',
+                                      )}
+                                      aria-hidden="true"
+                                    />
+                                    {s.name.split(' ')[0]}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <span className="studio-pill">
+                              <span
+                                className={cn('studio-pill-dot', statusDotClass(env.status))}
+                                aria-hidden="true"
+                              />
+                              {statusDisplayLabel(env.status)}
+                            </span>
+                          </td>
+                          <td className="font-mono text-xs tabular-nums text-heading">
+                            {typeof env.deal_value_eur === 'number'
+                              ? formatEurValue(env.deal_value_eur)
+                              : '-'}
+                          </td>
+                          <td
+                            className="text-right"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                            }}
+                          >
+                            <div className="inline-flex items-center justify-end gap-1">
+                              {liveToken && env.status !== 'voided' ? (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  title="Copy signing link"
+                                  onClick={() =>
+                                    copyText(
+                                      `${window.location.origin}/esign/${liveToken}`,
+                                      'Signing link',
+                                    )
+                                  }
+                                >
+                                  <Copy className="size-3.5" aria-hidden="true" />
+                                  Copy Link
+                                </Button>
+                              ) : null}
+                              {env.status !== 'draft' ? (
+                                <Button size="sm" variant="ghost" title="Download sealed PDF" asChild>
+                                  <a
+                                    href={`/api/v2/gtm/sign/envelopes/${encodeURIComponent(env.id)}/sealed-pdf`}
+                                    download
+                                  >
+                                    <Download className="size-3.5" aria-hidden="true" />
+                                    PDF
+                                  </a>
+                                </Button>
+                              ) : null}
+                              <Button
+                                size="sm"
+                                variant={selected ? 'primary' : 'secondary'}
+                                onClick={() => selectEnvelope(env.id, true)}
+                              >
+                                {selected ? 'Editing' : 'Open'}
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Serene Active Envelope Canvas + Right Inspector */}
+          <div
+            ref={studioCanvasRef}
+            className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_310px]"
+          >
+            {/* CENTER INTERACTIVE DOCUMENT STUDIO */}
+            <div className="flex min-w-0 flex-col gap-3">
+              {!activeEnvelope ? (
+                <div className="studio-panel flex min-h-[380px] flex-col items-center justify-center gap-3 p-10 text-center">
+                  <FileSignature className="size-8 text-muted-foreground" aria-hidden="true" />
+                  <h2 className="text-[16px] font-semibold text-heading">
+                    Select or create an agreement
+                  </h2>
+                  <p className="max-w-md text-xs text-muted-foreground">
+                    Choose an agreement from the table above or create a new envelope to place
+                    signature fields visually.
+                  </p>
+                  <Button size="sm" onClick={() => setStudioTab('new')}>
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    New Agreement
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  {/* Canvas Mode Switcher Bar */}
+                  <div className="studio-panel flex flex-wrap items-center justify-between gap-2.5 px-3 py-2">
+                    <div className="studio-seg" role="tablist" aria-label="Document editor modes">
+                      {(
+                        [
+                          { id: 'placer', label: 'Visual Field Placer', icon: Move },
+                          { id: 'clauses', label: 'Edit Clauses + AI', icon: Sparkles },
+                          { id: 'audit', label: `Audit Trail (${activeEvents.length})`, icon: History },
+                          { id: 'certificate', label: 'SHA-256 Certificate', icon: ShieldCheck },
+                        ] as const
+                      ).map((tab) => {
+                        const Icon = tab.icon;
+                        const active = canvasTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            data-active={active}
+                            onClick={() => setCanvasTab(tab.id)}
+                            className="studio-seg-btn"
+                          >
+                            <Icon className="size-3.5" aria-hidden="true" />
+                            <span>{tab.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-2 pr-1">
+                      {isDirty ? (
+                        <span className="studio-pill border-warning-text/30 bg-warning-soft text-warning-text">
+                          <span
+                            className="studio-pill-dot bg-[var(--studio-amber)]"
+                            aria-hidden="true"
+                          />
+                          Unsaved edits
+                        </span>
+                      ) : (
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          SHA {activeEnvelope.document_sha256.slice(0, 10)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* MODE 1: VISUAL FIELD PLACER */}
+                  {canvasTab === 'placer' ? (
+                    <div className="flex flex-col gap-3">
+                      {/* Field Tool Palette */}
+                      <div className="studio-panel flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5">
+                        {isDraftEditable ? (
+                          <>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="mr-1 font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+                                Place Field:
+                              </span>
+                              {FIELD_TOOLS.map((tool) => {
+                                const Icon = tool.icon;
+                                const active = activeTool === tool.kind;
+                                return (
+                                  <button
+                                    key={tool.kind}
+                                    type="button"
+                                    onClick={() =>
+                                      setActiveTool((curr) => (curr === tool.kind ? null : tool.kind))
+                                    }
+                                    className={cn(
+                                      'inline-flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-xs font-medium transition-colors',
+                                      active
+                                        ? 'border-primary bg-primary text-primary-foreground'
+                                        : 'border-border bg-card text-heading hover:bg-surface-subtle',
+                                    )}
+                                  >
+                                    <Icon className="size-3.5" aria-hidden="true" />
+                                    {tool.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              {draftSigners.length > 0 ? (
+                                <select
+                                  aria-label="Assign new fields to signer"
+                                  value={placementSignerId}
+                                  onChange={(e) => setPlacementSignerId(e.target.value)}
+                                  className="h-7 rounded-[6px] border border-input bg-card px-2 text-xs text-foreground"
+                                >
+                                  {draftSigners.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                      For: {s.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : null}
+
+                              <input
+                                ref={studioPdfInputRef}
+                                type="file"
+                                accept="application/pdf"
+                                onChange={(e) => void handleStudioPdfChange(e)}
+                                className="sr-only"
+                              />
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => studioPdfInputRef.current?.click()}
+                              >
+                                <FileUp className="size-3.5" aria-hidden="true" />
+                                {draftPdfDataUrl ? 'Replace PDF' : 'Attach PDF'}
+                              </Button>
+                              {draftPdfDataUrl ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDraftPdfDataUrl(null);
+                                    setDraftPdfFilename(null);
+                                    setIsDirty(true);
+                                  }}
+                                  className="text-xs font-medium text-danger hover:underline"
+                                >
+                                  Remove PDF
+                                </button>
+                              ) : null}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="flex w-full items-center justify-between gap-3 text-xs text-muted-foreground">
+                            <span className="inline-flex min-w-0 items-center gap-2 whitespace-nowrap font-medium text-heading">
+                              <Lock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                              <span>
+                                {activeEnvelope.status === 'signed'
+                                  ? 'Sealed & locked'
+                                  : activeEnvelope.status === 'voided'
+                                    ? 'Voided & locked'
+                                    : 'Locked for signing'}
+                              </span>
+                              <span className="text-border-strong" aria-hidden="true">
+                                ·
+                              </span>
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                {draftFields.length} placed{' '}
+                                {draftFields.length === 1 ? 'field' : 'fields'}
+                              </span>
+                            </span>
+                            <span className="studio-pill">
+                              <span
+                                className={cn('studio-pill-dot', statusDotClass(activeEnvelope.status))}
+                                aria-hidden="true"
+                              />
+                              {statusDisplayLabel(activeEnvelope.status)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {activeTool && isDraftEditable ? (
+                        <div className="flex items-center justify-between gap-2 rounded-[8px] border border-warning-text/30 bg-warning-soft px-3.5 py-2 text-xs text-warning-text">
+                          <span>
+                            Click anywhere on the document sheet below to place a{' '}
+                            <strong>{FIELD_TOOLS.find((t) => t.kind === activeTool)?.label}</strong>{' '}
+                            field for{' '}
+                            <strong>
+                              {signerById.get(placementSignerId)?.name ?? 'the selected signer'}
+                            </strong>
+                            .
+                          </span>
+                          <Button size="sm" variant="secondary" onClick={() => setActiveTool(null)}>
+                            Cancel
+                          </Button>
+                        </div>
+                      ) : null}
+
+                      {/* Selected Field Inspector Strip */}
+                      {selectedField && isDraftEditable ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[8px] border border-border-strong bg-surface-subtle px-3.5 py-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="studio-pill font-mono text-[10.5px] uppercase">
+                              {selectedField.kind}
+                            </span>
+                            <input
+                              type="text"
+                              value={selectedField.label}
+                              aria-label="Field label"
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setDraftFields((prev) =>
+                                  prev.map((f) =>
+                                    f.id === selectedField.id ? { ...f, label: val } : f,
+                                  ),
+                                );
+                                setIsDirty(true);
+                              }}
+                              className="h-7 rounded-[6px] border border-input bg-card px-2 text-xs text-foreground"
+                            />
                             <select
-                              aria-label="Assign new fields to signer"
-                              value={placementSignerId}
-                              onChange={(e) => setPlacementSignerId(e.target.value)}
-                              className="h-8 rounded-full border border-[#CCD5D0] bg-white px-3 text-xs font-medium text-[#16232A]"
+                              aria-label="Field assigned signer"
+                              value={selectedField.signer_id}
+                              onChange={(e) => {
+                                const nextSignerId = e.target.value;
+                                setDraftFields((prev) =>
+                                  prev.map((f) =>
+                                    f.id === selectedField.id
+                                      ? { ...f, signer_id: nextSignerId }
+                                      : f,
+                                  ),
+                                );
+                                setIsDirty(true);
+                              }}
+                              className="h-7 rounded-[6px] border border-input bg-card px-2 text-xs text-foreground"
                             >
                               {draftSigners.map((s) => (
                                 <option key={s.id} value={s.id}>
-                                  For: {s.name}
+                                  {s.name}
                                 </option>
                               ))}
                             </select>
-                          ) : null}
+                            <label className="inline-flex items-center gap-1.5 text-xs text-foreground">
+                              <input
+                                type="checkbox"
+                                checked={selectedField.required}
+                                onChange={(e) => {
+                                  const req = e.target.checked;
+                                  setDraftFields((prev) =>
+                                    prev.map((f) =>
+                                      f.id === selectedField.id ? { ...f, required: req } : f,
+                                    ),
+                                  );
+                                  setIsDirty(true);
+                                }}
+                              />
+                              Required
+                            </label>
+                          </div>
 
-                          <input
-                            ref={studioPdfInputRef}
-                            type="file"
-                            accept="application/pdf"
-                            onChange={(e) => void handleStudioPdfChange(e)}
-                            className="sr-only"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => studioPdfInputRef.current?.click()}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#CCD5D0] bg-white px-3 text-xs font-semibold text-[#16232A] hover:bg-[#E9EEEA]"
-                          >
-                            <FileUp className="size-3.5" aria-hidden="true" />
-                            {draftPdfDataUrl ? 'Replace PDF' : 'Attach PDF'}
-                          </button>
-                          {draftPdfDataUrl ? (
-                            <button
-                              type="button"
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[10.5px] text-muted-foreground">
+                              X:{selectedField.x_pct}% Y:{selectedField.y_pct}%
+                            </span>
+                            <Button
+                              size="sm"
+                              variant="danger"
                               onClick={() => {
-                                setDraftPdfDataUrl(null);
-                                setDraftPdfFilename(null);
+                                setDraftFields((prev) =>
+                                  prev.filter((f) => f.id !== selectedField.id),
+                                );
+                                setSelectedFieldId(null);
                                 setIsDirty(true);
                               }}
-                              className="text-xs font-medium text-[#B42318] hover:underline"
                             >
-                              Remove PDF
-                            </button>
+                              <Trash2 className="size-3" aria-hidden="true" />
+                              Remove
+                            </Button>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {/* Serene Document Canvas Mat Framing DocumentPaper */}
+                      <div className="rounded-[10px] border border-border bg-surface-side p-4">
+                        <DocumentPaper
+                          title={draftTitle || activeEnvelope.title}
+                          companyName={draftCompany || activeEnvelope.company_name}
+                          documentMarkdown={draftMarkdown}
+                          pdfDataUrl={draftPdfDataUrl}
+                          pdfFilename={draftPdfFilename}
+                          documentSha256={activeEnvelope.document_sha256}
+                          status={activeEnvelope.status}
+                          activePage={activePage}
+                          onPageChange={setActivePage}
+                          placementActive={Boolean(activeTool) && isDraftEditable}
+                          onPaperClick={handlePaperPlaceField}
+                          paperRef={paperRef}
+                        >
+                          {pageFields.map((field) => {
+                            const assignedSigner = signerById.get(field.signer_id);
+                            const isSelected = field.id === selectedFieldId;
+                            const hasImageSignature =
+                              typeof field.value === 'string' &&
+                              (field.value.startsWith('data:image/png;base64,') ||
+                                field.value.startsWith('data:image/svg+xml;base64,'));
+                            const isCompleted =
+                              (field.kind === 'checkbox' && field.value === true) ||
+                              (typeof field.value === 'string' && field.value.trim().length > 0);
+
+                            return (
+                              <div
+                                key={field.id}
+                                data-sign-field-node="true"
+                                onPointerDown={(e) => handleFieldPointerDown(e, field)}
+                                onPointerMove={(e) => handleFieldPointerMove(e, field)}
+                                onPointerUp={() => handleFieldPointerUp(field.id)}
+                                onPointerCancel={() => handleFieldPointerUp(field.id)}
+                                style={{
+                                  left: `${field.x_pct}%`,
+                                  top: `${field.y_pct}%`,
+                                  width: `${field.width_pct}%`,
+                                  minHeight: `${field.height_pct}%`,
+                                }}
+                                className={cn(
+                                  'absolute z-10 flex select-none flex-col justify-between rounded-[6px] border px-2 py-1 transition-shadow',
+                                  isDraftEditable
+                                    ? 'cursor-grab active:cursor-grabbing'
+                                    : 'cursor-default',
+                                  isCompleted
+                                    ? 'border-primary bg-success-soft/95 text-heading'
+                                    : field.kind === 'signature' || field.kind === 'initials'
+                                      ? 'border-warning-text/60 bg-warning-soft/95 text-heading'
+                                      : 'border-border-strong bg-surface-subtle/95 text-heading',
+                                  isSelected ? 'ring-2 ring-primary ring-offset-1 shadow-card' : 'shadow-xs',
+                                )}
+                              >
+                                <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-[0.04em]">
+                                  <span className="truncate">
+                                    {field.label}
+                                    {field.required ? ' *' : ''}
+                                  </span>
+                                  {assignedSigner ? (
+                                    <span className="truncate rounded-[4px] bg-primary px-1.5 py-0.5 font-mono text-[9px] font-medium normal-case text-primary-foreground">
+                                      {assignedSigner.name.split(' ')[0]}
+                                    </span>
+                                  ) : null}
+                                </div>
+
+                                <div className="mt-1 flex min-h-[24px] items-center justify-center">
+                                  {hasImageSignature ? (
+                                    <img
+                                      src={field.value as string}
+                                      alt={field.label}
+                                      className="max-h-12 max-w-full object-contain"
+                                      draggable={false}
+                                    />
+                                  ) : field.kind === 'checkbox' ? (
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+                                      <CheckSquare className="size-3.5" aria-hidden="true" />
+                                      {field.value === true ? 'Confirmed' : 'Unchecked'}
+                                    </span>
+                                  ) : typeof field.value === 'string' && field.value.trim() ? (
+                                    <span className="truncate font-mono text-xs font-semibold">
+                                      {field.value}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] font-medium text-muted-foreground">
+                                      {isDraftEditable ? 'Drag to position' : `Awaiting ${field.kind}`}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </DocumentPaper>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* MODE 2: EDIT CLAUSES + AI LEGAL DRAFTER */}
+                  {canvasTab === 'clauses' ? (
+                    <div className="flex flex-col gap-4">
+                      {/* Calm Hairline AI Legal Clause Drafter */}
+                      <section className="studio-panel">
+                        <div className="studio-panel-h flex-wrap justify-between border-b border-divider">
+                          <div>
+                            <h2 className="inline-flex items-center gap-1.5">
+                              <Sparkles className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                              Rain AI Legal Clause Drafter
+                            </h2>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              Tailor clauses to counterparty scope, commercial schedule, and
+                              jurisdiction.
+                            </p>
+                          </div>
+                          {!isDraftEditable ? (
+                            <span className="studio-pill text-warning-text">
+                              <span
+                                className="studio-pill-dot bg-[var(--studio-amber)]"
+                                aria-hidden="true"
+                              />
+                              Read-only (locked after send)
+                            </span>
                           ) : null}
                         </div>
-                      </>
-                    ) : (
-                      <div className="flex w-full items-center justify-between gap-3 text-xs text-[#5B6B70]">
-                        <span className="inline-flex min-w-0 items-center gap-2 whitespace-nowrap font-medium text-[#16232A]">
-                          <Lock className="size-3.5 shrink-0 text-[#5B6B70]" aria-hidden="true" />
-                          <span>
-                            {activeEnvelope.status === 'signed'
-                              ? 'Sealed & locked'
-                              : activeEnvelope.status === 'voided'
-                                ? 'Voided & locked'
-                                : 'Locked for signing'}
-                          </span>
-                          <span className="text-[#CCD5D0]" aria-hidden="true">·</span>
-                          <span className="font-mono text-[11px] text-[#5B6B70]">
-                            {draftFields.length} placed {draftFields.length === 1 ? 'field' : 'fields'}
-                          </span>
-                        </span>
-                        <span className="hidden shrink-0 font-mono text-[11px] text-[#5B6B70] sm:inline">
-                          {statusDisplayLabel(activeEnvelope.status)}
-                        </span>
-                      </div>
-                    )}
-                  </div>
 
-                  {activeTool && isDraftEditable ? (
-                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#FF9A62] bg-[#FFE5D5] px-4 py-2.5 text-xs font-medium text-[#16232A]">
-                      <span>
-                        Click anywhere on the agreement paper below to drop a{' '}
-                        <strong>{FIELD_TOOLS.find((t) => t.kind === activeTool)?.label}</strong>{' '}
-                        field for{' '}
-                        <strong>
-                          {signerById.get(placementSignerId)?.name ?? 'the selected signer'}
-                        </strong>
-                        .
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTool(null)}
-                        className="rounded-full bg-[#16232A] px-2.5 py-1 text-[11px] font-semibold text-white"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : null}
+                        <div className="space-y-3 p-4">
+                          <div className="grid gap-3 sm:grid-cols-3">
+                            <label className="grid gap-1 text-xs font-medium text-heading">
+                              <span>Engagement Scope</span>
+                              <input
+                                type="text"
+                                disabled={!isDraftEditable}
+                                value={aiScope}
+                                onChange={(e) => setAiScope(e.target.value)}
+                                placeholder="e.g. 50-seat Elephant rollout & advisory"
+                                className="h-9 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground placeholder:text-muted-foreground disabled:opacity-55"
+                              />
+                            </label>
+                            <label className="grid gap-1 text-xs font-medium text-heading">
+                              <span>Commercial Terms</span>
+                              <input
+                                type="text"
+                                disabled={!isDraftEditable}
+                                value={aiTerms}
+                                onChange={(e) => setAiTerms(e.target.value)}
+                                placeholder="e.g. Net 30 SEPA, annual upfront"
+                                className="h-9 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground placeholder:text-muted-foreground disabled:opacity-55"
+                              />
+                            </label>
+                            <label className="grid gap-1 text-xs font-medium text-heading">
+                              <span>Governing Jurisdiction</span>
+                              <input
+                                type="text"
+                                disabled={!isDraftEditable}
+                                value={aiJurisdiction}
+                                onChange={(e) => setAiJurisdiction(e.target.value)}
+                                placeholder="Paris, France"
+                                className="h-9 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground placeholder:text-muted-foreground disabled:opacity-55"
+                              />
+                            </label>
+                          </div>
 
-                  {/* Selected Field Inspector Strip */}
-                  {selectedField && isDraftEditable ? (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#16232A] bg-[#16232A] px-4 py-2.5 text-xs text-white">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="rounded-full bg-[#C7DF4E] px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-[#16232A]">
-                          {selectedField.kind}
-                        </span>
-                        <input
-                          type="text"
-                          value={selectedField.label}
-                          aria-label="Field label"
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setDraftFields((prev) =>
-                              prev.map((f) => (f.id === selectedField.id ? { ...f, label: val } : f)),
-                            );
-                            setIsDirty(true);
-                          }}
-                          className="h-7 rounded-lg border border-white/25 bg-white/10 px-2.5 text-xs text-white placeholder:text-white/60"
-                        />
-                        <select
-                          aria-label="Field assigned signer"
-                          value={selectedField.signer_id}
-                          onChange={(e) => {
-                            const nextSignerId = e.target.value;
-                            setDraftFields((prev) =>
-                              prev.map((f) =>
-                                f.id === selectedField.id ? { ...f, signer_id: nextSignerId } : f,
-                              ),
-                            );
-                            setIsDirty(true);
-                          }}
-                          className="h-7 rounded-lg border border-white/25 bg-[#243843] px-2 text-xs text-white"
-                        >
-                          {draftSigners.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name}
-                            </option>
-                          ))}
-                        </select>
-                        <label className="inline-flex items-center gap-1.5 text-xs text-[#E9EEEA]">
-                          <input
-                            type="checkbox"
-                            checked={selectedField.required}
+                          <label className="grid gap-1 text-xs font-medium text-heading">
+                            <span>Counsel Instructions</span>
+                            <textarea
+                              rows={2}
+                              disabled={!isDraftEditable}
+                              value={aiInstructions}
+                              onChange={(e) => setAiInstructions(e.target.value)}
+                              placeholder="Describe clause additions, renewal terms, SLA commitments, or liability adjustments..."
+                              className="rounded-[6px] border border-input bg-card p-2.5 text-xs text-foreground placeholder:text-muted-foreground disabled:opacity-55"
+                            />
+                          </label>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <div className="flex flex-wrap gap-1.5">
+                              {AI_QUICK_PROMPTS.map((chip, idx) => (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  disabled={!isDraftEditable}
+                                  onClick={() => setAiInstructions(chip)}
+                                  className="rounded-[6px] border border-border bg-surface-subtle px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:border-border-strong hover:text-heading disabled:opacity-40"
+                                >
+                                  + {chip.slice(0, 38)}...
+                                </button>
+                              ))}
+                            </div>
+                            <Button
+                              size="sm"
+                              disabled={!isDraftEditable}
+                              loading={draftAiMutation.isPending}
+                              onClick={() => void handleAiDraft()}
+                            >
+                              <Sparkles className="size-3.5" aria-hidden="true" />
+                              {draftAiMutation.isPending
+                                ? 'Drafting clauses...'
+                                : 'Draft Clauses with AI'}
+                            </Button>
+                          </div>
+                        </div>
+                      </section>
+
+                      {/* Markdown Source Editor */}
+                      <section className="studio-panel">
+                        <div className="studio-panel-h flex-wrap justify-between border-b border-divider">
+                          <div>
+                            <h3>Agreement Clauses (Markdown)</h3>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              Headings (#, ##), bullet points, and bold text render directly on the
+                              document sheet.
+                            </p>
+                          </div>
+                          {isDraftEditable ? (
+                            <Button
+                              size="sm"
+                              loading={updateMutation.isPending}
+                              onClick={() => void handleSaveChanges(false)}
+                            >
+                              <Save className="size-3.5" aria-hidden="true" />
+                              Save Clauses
+                            </Button>
+                          ) : null}
+                        </div>
+                        <div className="p-4">
+                          <textarea
+                            rows={20}
+                            readOnly={!isDraftEditable}
+                            value={draftMarkdown}
                             onChange={(e) => {
-                              const req = e.target.checked;
-                              setDraftFields((prev) =>
-                                prev.map((f) =>
-                                  f.id === selectedField.id ? { ...f, required: req } : f,
-                                ),
-                              );
+                              setDraftMarkdown(e.target.value);
                               setIsDirty(true);
                             }}
+                            className="w-full rounded-[8px] border border-input bg-surface-subtle/50 p-3.5 font-mono text-xs leading-relaxed text-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-ring read-only:opacity-80"
                           />
-                          Required
-                        </label>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-[10px] text-[#E9EEEA]/75">
-                          X:{selectedField.x_pct}% Y:{selectedField.y_pct}%
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDraftFields((prev) => prev.filter((f) => f.id !== selectedField.id));
-                            setSelectedFieldId(null);
-                            setIsDirty(true);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-full bg-[#B42318] px-2.5 py-1 text-[11px] font-semibold text-white hover:brightness-110"
-                        >
-                          <Trash2 className="size-3" aria-hidden="true" />
-                          Remove
-                        </button>
-                      </div>
+                        </div>
+                      </section>
                     </div>
                   ) : null}
 
-                  {/* Interactive Document Paper with Draggable Field Overlays */}
-                  <DocumentPaper
-                    title={draftTitle || activeEnvelope.title}
-                    companyName={draftCompany || activeEnvelope.company_name}
-                    documentMarkdown={draftMarkdown}
-                    pdfDataUrl={draftPdfDataUrl}
-                    pdfFilename={draftPdfFilename}
-                    documentSha256={activeEnvelope.document_sha256}
-                    status={activeEnvelope.status}
-                    activePage={activePage}
-                    onPageChange={setActivePage}
-                    placementActive={Boolean(activeTool) && isDraftEditable}
-                    onPaperClick={handlePaperPlaceField}
-                    paperRef={paperRef}
-                  >
-                    {pageFields.map((field) => {
-                      const assignedSigner = signerById.get(field.signer_id);
-                      const isSelected = field.id === selectedFieldId;
-                      const hasImageSignature =
-                        typeof field.value === 'string' &&
-                        (field.value.startsWith('data:image/png;base64,') ||
-                          field.value.startsWith('data:image/svg+xml;base64,'));
-                      const isCompleted =
-                        (field.kind === 'checkbox' && field.value === true) ||
-                        (typeof field.value === 'string' && field.value.trim().length > 0);
+                  {/* MODE 3: AUDIT TRAIL */}
+                  {canvasTab === 'audit' ? renderAuditTimelinePanel() : null}
 
-                      return (
-                        <div
-                          key={field.id}
-                          data-sign-field-node="true"
-                          onPointerDown={(e) => handleFieldPointerDown(e, field)}
-                          onPointerMove={(e) => handleFieldPointerMove(e, field)}
-                          onPointerUp={() => handleFieldPointerUp(field.id)}
-                          onPointerCancel={() => handleFieldPointerUp(field.id)}
-                          style={{
-                            left: `${field.x_pct}%`,
-                            top: `${field.y_pct}%`,
-                            width: `${field.width_pct}%`,
-                            minHeight: `${field.height_pct}%`,
-                          }}
-                          className={cn(
-                            'absolute z-10 flex select-none flex-col justify-between rounded-xl border-2 px-2.5 py-1.5 transition-shadow',
-                            isDraftEditable ? 'cursor-grab active:cursor-grabbing' : 'cursor-default',
-                            isCompleted
-                              ? 'border-[#16232A] bg-[#EEF5C7]/90 text-[#16232A]'
-                              : field.kind === 'signature' || field.kind === 'initials'
-                                ? 'border-[#FF9A62] bg-[#FFE5D5]/92 text-[#16232A]'
-                                : 'border-[#16232A]/70 bg-[#E9EEEA]/92 text-[#16232A]',
-                            isSelected ? 'ring-2 ring-[#16232A] ring-offset-2 shadow-md' : 'shadow-xs',
+                  {/* MODE 4: SHA-256 CERTIFICATE */}
+                  {canvasTab === 'certificate' ? renderCertificatePanel() : null}
+                </>
+              )}
+            </div>
+
+            {/* RIGHT INSPECTOR: Dispatch Actions, Signers, CRM Deal Link */}
+            <aside className="flex flex-col gap-3">
+              {activeEnvelope ? (
+                <>
+                  {/* Primary Action Card */}
+                  <section className="studio-panel">
+                    <div className="studio-panel-h justify-between border-b border-divider">
+                      <span className="studio-pill">
+                        <span
+                          className={cn('studio-pill-dot', statusDotClass(activeEnvelope.status))}
+                          aria-hidden="true"
+                        />
+                        {statusDisplayLabel(activeEnvelope.status)}
+                      </span>
+                      <span
+                        title={activeEnvelope.id}
+                        className="min-w-0 truncate font-mono text-[11px] text-muted-foreground"
+                      >
+                        {activeEnvelope.id}
+                      </span>
+                    </div>
+
+                    <div className="p-3.5">
+                      {activeEnvelope.status === 'draft' ? (
+                        <div className="flex flex-col gap-2">
+                          <Button
+                            size="md"
+                            variant="primary"
+                            className="w-full"
+                            loading={sendMutation.isPending}
+                            disabled={updateMutation.isPending}
+                            onClick={() => void handleSendAgreement()}
+                          >
+                            <Send className="size-3.5" aria-hidden="true" />
+                            {sendMutation.isPending ? 'Sending...' : 'Send Agreement'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="w-full"
+                            loading={updateMutation.isPending}
+                            onClick={() => void handleSaveChanges(false)}
+                          >
+                            <Save className="size-3.5" aria-hidden="true" />
+                            {isDirty ? 'Save Draft Changes' : 'Draft Saved'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="w-full text-danger hover:bg-danger-soft hover:text-danger"
+                            disabled={deleteMutation.isPending}
+                            onClick={() => void handleDeleteDraft()}
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                            Delete Draft
+                          </Button>
+                        </div>
+                      ) : null}
+
+                      {activeEnvelope.status === 'sent' || activeEnvelope.status === 'viewed' ? (
+                        <div className="flex flex-col gap-2">
+                          {primaryLiveSigner?.token ? (
+                            <>
+                              <Button size="md" variant="primary" className="w-full" asChild>
+                                <a
+                                  href={`/esign/${encodeURIComponent(primaryLiveSigner.token)}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  <ExternalLink className="size-3.5" aria-hidden="true" />
+                                  Open Live Signing Room
+                                </a>
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="w-full"
+                                onClick={() =>
+                                  copyText(
+                                    `${window.location.origin}/esign/${primaryLiveSigner.token}`,
+                                    'Signing link',
+                                  )
+                                }
+                              >
+                                <Copy className="size-3.5" aria-hidden="true" />
+                                Copy Signing Link
+                              </Button>
+                            </>
+                          ) : null}
+                          <Button size="sm" variant="secondary" className="w-full" asChild>
+                            <a
+                              href={`/api/v2/gtm/sign/envelopes/${encodeURIComponent(activeEnvelope.id)}/sealed-pdf`}
+                              download
+                            >
+                              <Download className="size-3.5" aria-hidden="true" />
+                              Download Sealed PDF
+                            </a>
+                          </Button>
+
+                          {!confirmVoidOpen ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="w-full text-danger hover:bg-danger-soft hover:text-danger"
+                              onClick={() => setConfirmVoidOpen(true)}
+                            >
+                              <XCircle className="size-3.5" aria-hidden="true" />
+                              Void Envelope
+                            </Button>
+                          ) : (
+                            <div className="mt-1 space-y-2 rounded-[8px] border border-danger/30 bg-danger-soft p-3">
+                              <p className="text-xs font-semibold text-danger">
+                                Revoke all signing links and void this envelope?
+                              </p>
+                              <input
+                                type="text"
+                                value={voidReason}
+                                onChange={(e) => setVoidReason(e.target.value)}
+                                placeholder="Optional reason"
+                                className="h-8 w-full rounded-[6px] border border-danger/30 bg-card px-2 text-xs text-foreground"
+                              />
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  variant="danger"
+                                  size="sm"
+                                  loading={voidMutation.isPending}
+                                  onClick={() => void handleVoidAgreement()}
+                                >
+                                  Confirm Void
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setConfirmVoidOpen(false)}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            </div>
                           )}
-                        >
-                          <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider">
-                            <span className="truncate">
-                              {field.label}
-                              {field.required ? ' *' : ''}
-                            </span>
-                            {assignedSigner ? (
-                              <span className="truncate rounded bg-[#16232A] px-1.5 py-0.5 font-mono text-[9px] font-medium normal-case text-[#C7DF4E]">
-                                {assignedSigner.name.split(' ')[0]}
-                              </span>
+                        </div>
+                      ) : null}
+
+                      {activeEnvelope.status === 'signed' ? (
+                        <div className="flex flex-col gap-2">
+                          <div className="rounded-[8px] border border-success-text/25 bg-success-soft p-3 text-xs text-success-text">
+                            <div className="flex items-center gap-1.5 font-semibold">
+                              <FileCheck2 className="size-3.5 shrink-0" aria-hidden="true" />
+                              Sealed &amp; SHA-256 Verified
+                            </div>
+                            <p className="mt-1 text-[11px] opacity-90">
+                              Completed {formatSignTimestamp(activeEnvelope.completed_at)}
+                            </p>
+                            {activeEnvelope.completion_sha256 ? (
+                              <code className="mt-1 block truncate font-mono text-[10.5px]">
+                                Seal: {activeEnvelope.completion_sha256}
+                              </code>
                             ) : null}
                           </div>
-
-                          <div className="mt-1 flex min-h-[26px] items-center justify-center">
-                            {hasImageSignature ? (
-                              <img
-                                src={field.value as string}
-                                alt={field.label}
-                                className="max-h-12 max-w-full object-contain"
-                                draggable={false}
-                              />
-                            ) : field.kind === 'checkbox' ? (
-                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
-                                <CheckSquare className="size-3.5" aria-hidden="true" />
-                                {field.value === true ? 'Confirmed' : 'Unchecked'}
-                              </span>
-                            ) : typeof field.value === 'string' && field.value.trim() ? (
-                              <span className="truncate font-mono text-xs font-semibold">
-                                {field.value}
-                              </span>
-                            ) : (
-                              <span className="text-[11px] font-medium text-[#5B6B70]">
-                                {isDraftEditable ? 'Drag to position' : `Awaiting ${field.kind}`}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </DocumentPaper>
-                </div>
-              ) : null}
-
-              {/* TAB 2: EDIT CLAUSES + AI LEGAL DRAFTER */}
-              {canvasTab === 'clauses' ? (
-                <div className="flex flex-col gap-4">
-                  {/* AI Legal Clause Drafter Card */}
-                  <section className="rounded-3xl border border-[#16232A] bg-[#16232A] p-5 text-white shadow-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-flex size-8 items-center justify-center rounded-full bg-[#C7DF4E] text-[#16232A]">
-                          <Sparkles className="size-4" aria-hidden="true" />
-                        </span>
-                        <div>
-                          <h2 className="font-display text-base font-bold text-white">
-                            Rain AI Legal Clause Drafter
-                          </h2>
-                          <p className="text-xs text-[#E9EEEA]/80">
-                            Tailor clauses to counterparty scope, commercial schedule, and jurisdiction.
-                          </p>
-                        </div>
-                      </div>
-                      {!isDraftEditable ? (
-                        <span className="rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold text-[#FF9A62]">
-                          Read-only (locked after send)
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                      <label className="grid gap-1 text-xs text-[#E9EEEA]/90">
-                        <span>Engagement Scope</span>
-                        <input
-                          type="text"
-                          disabled={!isDraftEditable}
-                          value={aiScope}
-                          onChange={(e) => setAiScope(e.target.value)}
-                          placeholder="e.g. 50-seat Elephant rollout & advisory"
-                          className="h-9 rounded-xl border border-white/20 bg-white/10 px-3 text-xs text-white placeholder:text-white/50 disabled:opacity-50"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs text-[#E9EEEA]/90">
-                        <span>Commercial Terms</span>
-                        <input
-                          type="text"
-                          disabled={!isDraftEditable}
-                          value={aiTerms}
-                          onChange={(e) => setAiTerms(e.target.value)}
-                          placeholder="e.g. Net 30 SEPA, annual upfront"
-                          className="h-9 rounded-xl border border-white/20 bg-white/10 px-3 text-xs text-white placeholder:text-white/50 disabled:opacity-50"
-                        />
-                      </label>
-                      <label className="grid gap-1 text-xs text-[#E9EEEA]/90">
-                        <span>Governing Jurisdiction</span>
-                        <input
-                          type="text"
-                          disabled={!isDraftEditable}
-                          value={aiJurisdiction}
-                          onChange={(e) => setAiJurisdiction(e.target.value)}
-                          placeholder="Paris, France"
-                          className="h-9 rounded-xl border border-white/20 bg-white/10 px-3 text-xs text-white placeholder:text-white/50 disabled:opacity-50"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="mt-3">
-                      <label className="grid gap-1 text-xs text-[#E9EEEA]/90">
-                        <span>Counsel Instructions</span>
-                        <textarea
-                          rows={2}
-                          disabled={!isDraftEditable}
-                          value={aiInstructions}
-                          onChange={(e) => setAiInstructions(e.target.value)}
-                          placeholder="Describe clause additions, renewal terms, SLA commitments, or liability adjustments..."
-                          className="rounded-xl border border-white/20 bg-white/10 p-3 text-xs text-white placeholder:text-white/50 disabled:opacity-50"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap gap-1.5">
-                        {AI_QUICK_PROMPTS.map((chip, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            disabled={!isDraftEditable}
-                            onClick={() => setAiInstructions(chip)}
-                            className="rounded-full border border-white/20 bg-white/5 px-2.5 py-1 text-[11px] text-[#E9EEEA] hover:bg-white/15 disabled:opacity-40"
+                          <Button size="md" variant="primary" className="w-full" asChild>
+                            <a
+                              href={`/api/v2/gtm/sign/envelopes/${encodeURIComponent(activeEnvelope.id)}/sealed-pdf`}
+                              download
+                            >
+                              <Download className="size-3.5" aria-hidden="true" />
+                              Download Sealed PDF
+                            </a>
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="w-full"
+                            onClick={() => setCanvasTab('certificate')}
                           >
-                            + {chip.slice(0, 38)}...
-                          </button>
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        disabled={!isDraftEditable || draftAiMutation.isPending}
-                        onClick={() => void handleAiDraft()}
-                        className="inline-flex h-10 items-center gap-2 rounded-full bg-[#C7DF4E] px-5 text-xs font-bold text-[#16232A] shadow-sm transition-all hover:brightness-95 disabled:opacity-50"
-                      >
-                        <Sparkles className="size-3.5" aria-hidden="true" />
-                        {draftAiMutation.isPending ? 'Drafting clauses...' : 'Draft Clauses with AI'}
-                      </button>
+                            <ShieldCheck className="size-3.5" aria-hidden="true" />
+                            Inspect Certificate
+                          </Button>
+                          {certQuery.data?.certificate ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="w-full"
+                              onClick={() => downloadCertificateHtml(certQuery.data!.certificate)}
+                            >
+                              <Download className="size-3.5" aria-hidden="true" />
+                              Download HTML Certificate
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      {activeEnvelope.status === 'voided' ? (
+                        <div className="flex flex-col gap-2">
+                          <div className="rounded-[8px] border border-danger/30 bg-danger-soft p-3 text-xs text-danger">
+                            This envelope is voided. All recipient signing links have been revoked.
+                          </div>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            loading={deleteMutation.isPending}
+                            onClick={() => void handleDeleteDraft()}
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                            Delete Voided Envelope
+                          </Button>
+                        </div>
+                      ) : null}
                     </div>
                   </section>
 
-                  {/* Markdown Source Editor */}
-                  <section className="rounded-3xl border border-[#CCD5D0] bg-white p-5 shadow-sm">
-                    <div className="mb-3 flex items-center justify-between gap-2">
-                      <div>
-                        <h3 className="font-display text-sm font-bold text-[#16232A]">
-                          Agreement Clauses (Markdown)
-                        </h3>
-                        <p className="text-xs text-[#5B6B70]">
-                          Clean headings (#, ##), bullet points, and bold text render directly on the paper sheet.
-                        </p>
-                      </div>
+                  {/* Signer Routing Card */}
+                  <section className="studio-panel">
+                    <div className="studio-panel-h border-b border-divider">
+                      <Users className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                      <h2>Signer Routing ({draftSigners.length})</h2>
+                    </div>
+
+                    <div className="space-y-2.5 p-3.5">
+                      {draftSigners.map((signer) => {
+                        const fieldCount = draftFields.filter(
+                          (f) => f.signer_id === signer.id,
+                        ).length;
+                        return (
+                          <div
+                            key={signer.id}
+                            className="rounded-[8px] border border-border bg-surface-subtle/50 p-2.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-border-strong bg-card font-mono text-[10px] font-semibold text-heading">
+                                    {signer.order}
+                                  </span>
+                                  <span className="truncate text-xs font-semibold text-heading">
+                                    {signer.name}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                                  {signer.email}
+                                </div>
+                                <div className="mt-1 flex flex-wrap items-center gap-1 text-[10.5px] text-muted-foreground">
+                                  <span>{signer.role}</span>
+                                  <span>·</span>
+                                  <span>
+                                    {fieldCount} {fieldCount === 1 ? 'field' : 'fields'}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <span className="studio-pill text-[10.5px] capitalize">
+                                  <span
+                                    className={cn(
+                                      'studio-pill-dot',
+                                      signer.status === 'signed'
+                                        ? 'bg-[var(--studio-green)]'
+                                        : signer.status === 'viewed'
+                                          ? 'bg-[var(--studio-amber)]'
+                                          : 'bg-[var(--studio-gray)]',
+                                    )}
+                                    aria-hidden="true"
+                                  />
+                                  {signer.status}
+                                </span>
+                                {isDraftEditable ? (
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove ${signer.name}`}
+                                    onClick={() => handleRemoveSigner(signer.id)}
+                                    className="inline-flex size-6 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-danger-soft hover:text-danger"
+                                  >
+                                    <Trash2 className="size-3" aria-hidden="true" />
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            {signer.token && activeEnvelope.status !== 'voided' ? (
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-divider pt-2">
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  className="h-6 px-2 text-[11px]"
+                                  onClick={() =>
+                                    copyText(
+                                      `${window.location.origin}/esign/${signer.token}`,
+                                      `${signer.name}'s signing link`,
+                                    )
+                                  }
+                                >
+                                  <Copy className="size-3" aria-hidden="true" />
+                                  Copy link
+                                </Button>
+                                <Button size="sm" variant="primary" className="h-6 px-2 text-[11px]" asChild>
+                                  <a
+                                    href={`/esign/${encodeURIComponent(signer.token)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                  >
+                                    <ExternalLink className="size-3" aria-hidden="true" />
+                                    Signing Room
+                                  </a>
+                                </Button>
+                              </div>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+
                       {isDraftEditable ? (
+                        <div className="space-y-2.5 border-t border-divider pt-3">
+                          {crmContacts.length > 0 ? (
+                            <label className="grid gap-1 text-xs font-medium text-heading">
+                              <span>Quick-pick from CRM Contacts</span>
+                              <select
+                                value={crmContactPickId}
+                                onChange={(e) => {
+                                  if (e.target.value) handleAddSignerFromCrm(e.target.value);
+                                }}
+                                className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
+                              >
+                                <option value="">Select CRM contact...</option>
+                                {crmContacts
+                                  .filter((ct) => Boolean(ct.primary_email))
+                                  .map((ct) => (
+                                    <option key={ct.id} value={ct.id}>
+                                      {ct.full_name} ({ct.primary_email})
+                                    </option>
+                                  ))}
+                              </select>
+                            </label>
+                          ) : null}
+
+                          <div className="grid gap-1.5">
+                            <span className="text-xs font-medium text-heading">
+                              Add external recipient
+                            </span>
+                            <input
+                              type="text"
+                              value={newSignerName}
+                              onChange={(e) => setNewSignerName(e.target.value)}
+                              placeholder="Full name (e.g. Clara Lindqvist)"
+                              className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
+                            />
+                            <input
+                              type="email"
+                              value={newSignerEmail}
+                              onChange={(e) => setNewSignerEmail(e.target.value)}
+                              placeholder="Email (e.g. clara@northwind.cloud)"
+                              className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
+                            />
+                            <input
+                              type="text"
+                              value={newSignerRole}
+                              onChange={(e) => setNewSignerRole(e.target.value)}
+                              placeholder="Role (e.g. Chief Revenue Officer)"
+                              className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
+                            />
+                            <Button variant="secondary" size="sm" onClick={handleAddSigner}>
+                              <UserPlus className="size-3.5" aria-hidden="true" />
+                              Add Signatory
+                            </Button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  </section>
+
+                  {/* Deal & Envelope Details Card */}
+                  <section className="studio-panel">
+                    <div className="studio-panel-h border-b border-divider">
+                      <Briefcase className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                      <h2>Deal &amp; Envelope Details</h2>
+                    </div>
+
+                    <div className="grid gap-2.5 p-3.5 text-xs">
+                      <label className="grid gap-1 font-medium text-heading">
+                        <span>Agreement Title</span>
+                        <input
+                          type="text"
+                          disabled={isLocked}
+                          value={draftTitle}
+                          onChange={(e) => {
+                            setDraftTitle(e.target.value);
+                            setIsDirty(true);
+                          }}
+                          className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground disabled:bg-surface-subtle"
+                        />
+                      </label>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="grid gap-1 font-medium text-heading">
+                          <span>Company</span>
+                          <input
+                            type="text"
+                            disabled={isLocked}
+                            value={draftCompany}
+                            onChange={(e) => {
+                              setDraftCompany(e.target.value);
+                              setIsDirty(true);
+                            }}
+                            placeholder="Counterparty"
+                            className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground disabled:bg-surface-subtle"
+                          />
+                        </label>
+                        <label className="grid gap-1 font-medium text-heading">
+                          <span>Value (EUR)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            disabled={isLocked}
+                            value={draftValueEur}
+                            onChange={(e) => {
+                              setDraftValueEur(e.target.value);
+                              setIsDirty(true);
+                            }}
+                            placeholder="145000"
+                            className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground disabled:bg-surface-subtle"
+                          />
+                        </label>
+                      </div>
+
+                      <label className="grid gap-1 font-medium text-heading">
+                        <span>Linked CRM Deal (auto-wins on sign)</span>
+                        <select
+                          disabled={isLocked}
+                          value={draftDealId}
+                          onChange={(e) => {
+                            setDraftDealId(e.target.value);
+                            setIsDirty(true);
+                          }}
+                          className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground disabled:bg-surface-subtle"
+                        >
+                          <option value="">No CRM deal linked</option>
+                          {crmDeals.map((deal) => (
+                            <option key={deal.id} value={deal.id}>
+                              {deal.title} ({deal.stage})
+                            </option>
+                          ))}
+                        </select>
+                        <span className="text-[11px] font-normal text-muted-foreground">
+                          Completing all signatures automatically advances the linked deal to Won.
+                        </span>
+                      </label>
+
+                      <label className="grid gap-1 font-medium text-heading">
+                        <span>Note to Signatories</span>
+                        <textarea
+                          rows={3}
+                          disabled={isLocked}
+                          value={draftMessage}
+                          onChange={(e) => {
+                            setDraftMessage(e.target.value);
+                            setIsDirty(true);
+                          }}
+                          placeholder="Add a clear note shown inside the signing room..."
+                          className="rounded-[6px] border border-input bg-card p-2 text-xs text-foreground disabled:bg-surface-subtle"
+                        />
+                      </label>
+
+                      {!isLocked && isDirty ? (
                         <Button
+                          variant="secondary"
                           size="sm"
                           loading={updateMutation.isPending}
                           onClick={() => void handleSaveChanges(false)}
                         >
-                          <Save className="size-3.5" aria-hidden="true" />
-                          Save Clauses
+                          <Check className="size-3.5" aria-hidden="true" />
+                          Save Metadata
                         </Button>
                       ) : null}
                     </div>
-                    <textarea
-                      rows={22}
-                      readOnly={!isDraftEditable}
-                      value={draftMarkdown}
-                      onChange={(e) => {
-                        setDraftMarkdown(e.target.value);
-                        setIsDirty(true);
-                      }}
-                      className="w-full rounded-2xl border border-[#CCD5D0] bg-[#E9EEEA]/25 p-4 font-mono text-xs leading-relaxed text-[#16232A] focus-visible:outline-2 focus-visible:outline-[#16232A] read-only:opacity-80"
-                    />
                   </section>
-                </div>
+                </>
               ) : null}
+            </aside>
+          </div>
+        </div>
+      ) : null}
 
-              {/* TAB 3: AUDIT TRAIL */}
-              {canvasTab === 'audit' ? (
-                <section className="rounded-3xl border border-[#CCD5D0] bg-white p-6 shadow-sm">
-                  <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 className="font-display text-lg font-bold text-[#16232A]">
-                        Immutable Envelope Audit Trail
-                      </h2>
-                      <p className="text-xs text-[#5B6B70]">
-                        Every creation, edit, dispatch, recipient view, consent acceptance, and SHA-256 seal event.
-                      </p>
-                    </div>
-                    <span className="rounded-full bg-[#E9EEEA] px-3 py-1 font-mono text-xs font-semibold text-[#16232A]">
-                      {activeEvents.length} recorded events
-                    </span>
-                  </div>
+      {/* TAB 2: NEW AGREEMENT COMPOSER */}
+      {studioTab === 'new' ? (
+        <section className="studio-panel max-w-3xl">
+          <div className="studio-panel-h border-b border-divider">
+            <div>
+              <h2>Create New Rain Agreement</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Start from a vetted Rain legal template or upload a custom PDF up to 3 MB.
+              </p>
+            </div>
+          </div>
 
-                  {activeEvents.length === 0 ? (
-                    <p className="text-sm text-[#5B6B70]">No audit events recorded yet.</p>
-                  ) : (
-                    <ol className="relative space-y-4 border-l-2 border-[#CCD5D0] pl-5">
-                      {activeEvents.map((ev) => (
-                        <li key={ev.id} className="relative">
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              'absolute -left-[27px] top-1.5 size-3 rounded-full border-2 border-white',
-                              ev.event_type === 'envelope.completed' ||
-                                ev.event_type === 'recipient.signed'
-                                ? 'bg-[#C7DF4E]'
-                                : ev.event_type === 'envelope.voided'
-                                  ? 'bg-[#B42318]'
-                                  : 'bg-[#16232A]',
-                            )}
-                          />
-                          <div className="rounded-2xl border border-[#E9EEEA] bg-[#E9EEEA]/35 p-3.5">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <span className="rounded-full bg-[#16232A] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#C7DF4E]">
-                                  {ev.event_type}
-                                </span>
-                                <span className="text-xs font-semibold text-[#16232A]">
-                                  {ev.actor_name}
-                                </span>
-                                {ev.actor_email ? (
-                                  <span className="font-mono text-[11px] text-[#5B6B70]">
-                                    {ev.actor_email}
-                                  </span>
-                                ) : null}
-                              </div>
-                              <span className="font-mono text-[11px] text-[#5B6B70]">
-                                {formatSignTimestamp(ev.created_at)}
-                              </span>
-                            </div>
-                            <p className="mt-1.5 text-xs text-[#243843]">{ev.detail}</p>
-                            <div className="mt-2 flex flex-wrap items-center gap-3 font-mono text-[10px] text-[#5B6B70]">
-                              <span>Doc SHA-256: {ev.document_sha256.slice(0, 16)}...</span>
-                              {ev.ip_prefix ? <span>Network: {ev.ip_prefix}</span> : null}
-                            </div>
-                          </div>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </section>
-              ) : null}
-
-              {/* TAB 4: SHA-256 CERTIFICATE OF COMPLETION */}
-              {canvasTab === 'certificate' ? (
-                <section className="overflow-hidden rounded-3xl border border-[#CCD5D0] bg-white shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-4 bg-[#16232A] px-6 py-5 text-white">
-                    <div>
-                      <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#C7DF4E]">
-                        ELEPHANT SIGN · RAIN
-                      </div>
-                      <h2 className="mt-1 font-display text-xl font-bold text-white">
-                        Certificate of Completion
-                      </h2>
-                      <p className="mt-0.5 text-xs text-[#E9EEEA]/85">{activeEnvelope.title}</p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <a
-                        href={`/api/v2/gtm/sign/envelopes/${encodeURIComponent(activeEnvelope.id)}/sealed-pdf`}
-                        download
-                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#C7DF4E] px-4 text-xs font-bold text-[#16232A] no-underline hover:brightness-95"
-                      >
-                        <Download className="size-3.5" aria-hidden="true" />
-                        Download Sealed PDF
-                      </a>
-                      {certQuery.data?.certificate ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => downloadCertificateHtml(certQuery.data!.certificate)}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3.5 text-xs font-semibold text-white hover:bg-white/20"
-                          >
-                            <Download className="size-3.5" aria-hidden="true" />
-                            HTML Certificate
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => downloadCertificateJson(certQuery.data!.certificate)}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3.5 text-xs font-semibold text-white hover:bg-white/20"
-                          >
-                            JSON Proof
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => window.print()}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3.5 text-xs font-semibold text-white hover:bg-white/20"
-                          >
-                            <Printer className="size-3.5" aria-hidden="true" />
-                            Print
-                          </button>
-                        </>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {certQuery.isPending ? (
-                    <div className="p-8 text-sm text-[#5B6B70]">
-                      Computing cryptographic verification certificate...
-                    </div>
-                  ) : certQuery.data?.certificate ? (
-                    <div className="flex flex-col gap-5 p-6">
-                      {/* Integrity Banner */}
-                      <div
-                        className={cn(
-                          'flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4',
-                          certQuery.data.certificate.verified
-                            ? 'bg-[#EEF5C7] text-[#16232A]'
-                            : 'bg-[#FFE5D5] text-[#16232A]',
-                        )}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          {certQuery.data.certificate.verified ? (
-                            <CheckCircle2 className="size-5 text-[#16232A]" aria-hidden="true" />
-                          ) : (
-                            <Clock className="size-5 text-[#16232A]" aria-hidden="true" />
-                          )}
-                          <div>
-                            <div className="text-sm font-bold">
-                              {certQuery.data.certificate.verified
-                                ? 'Tamper-Evident Cryptographic Seal Verified'
-                                : `Envelope Status: ${statusDisplayLabel(certQuery.data.certificate.status)}`}
-                            </div>
-                            <p className="text-xs text-[#243843]">
-                              {certQuery.data.certificate.verified
-                                ? 'Recomputed SHA-256 document hash and completion seal match stored cryptographic proofs.'
-                                : 'Final completion seal is computed once every assigned signatory completes signing.'}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="font-mono text-xs font-bold">
-                          {certQuery.data.certificate.certificate_id}
-                        </span>
-                      </div>
-
-                      {/* Cryptographic Hashes */}
-                      <div className="grid gap-3 rounded-2xl border border-[#CCD5D0] bg-[#E9EEEA]/35 p-4">
-                        <div>
-                          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B6B70]">
-                            <span>Document SHA-256 Fingerprint</span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                copyText(certQuery.data!.certificate.document_sha256, 'Document SHA-256')
-                              }
-                              className="inline-flex items-center gap-1 text-[#16232A] hover:underline"
-                            >
-                              <Copy className="size-3" aria-hidden="true" />
-                              Copy
-                            </button>
-                          </div>
-                          <code className="mt-1 block break-all text-xs font-semibold text-[#16232A]">
-                            {certQuery.data.certificate.document_sha256}
-                          </code>
-                        </div>
-
-                        <div className="border-t border-[#CCD5D0] pt-3">
-                          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B6B70]">
-                            <span>Completion Seal SHA-256</span>
-                            {certQuery.data.certificate.completion_sha256 ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  copyText(
-                                    certQuery.data!.certificate.completion_sha256!,
-                                    'Completion Seal SHA-256',
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 text-[#16232A] hover:underline"
-                              >
-                                <Copy className="size-3" aria-hidden="true" />
-                                Copy
-                              </button>
-                            ) : null}
-                          </div>
-                          <code className="mt-1 block break-all text-xs font-semibold text-[#16232A]">
-                            {certQuery.data.certificate.completion_sha256 ??
-                              'Pending final execution by all signatories'}
-                          </code>
-                        </div>
-                      </div>
-
-                      {/* Signer Evidence Table */}
-                      <div>
-                        <h3 className="mb-3 font-display text-sm font-bold text-[#16232A]">
-                          Signatory Verification Evidence
-                        </h3>
-                        <div className="grid gap-3">
-                          {certQuery.data.certificate.signers.map((signer) => (
-                            <div
-                              key={signer.id}
-                              className="grid gap-3 rounded-2xl border border-[#CCD5D0] p-4 sm:grid-cols-[1fr_200px]"
-                            >
-                              <div className="space-y-1 text-xs">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-semibold text-[#16232A]">{signer.name}</span>
-                                  <span className="rounded-full bg-[#E9EEEA] px-2 py-0.5 text-[10px] font-semibold text-[#5B6B70]">
-                                    {signer.role}
-                                  </span>
-                                </div>
-                                <div className="font-mono text-[11px] text-[#5B6B70]">
-                                  {signer.email}
-                                </div>
-                                <div className="pt-1 text-[#243843]">
-                                  Signed: <strong>{formatSignTimestamp(signer.signed_at)}</strong> |
-                                  Consent: <strong>{signer.consent_accepted ? 'Accepted' : 'Pending'}</strong>
-                                </div>
-                                {signer.ip_prefix ? (
-                                  <div className="font-mono text-[11px] text-[#5B6B70]">
-                                    Network: {signer.ip_prefix} | Method: {signer.signature_type ?? 'pending'}
-                                  </div>
-                                ) : null}
-                                {signer.proof_sha256 ? (
-                                  <div className="break-all font-mono text-[10px] text-[#5B6B70]">
-                                    Signer Proof: {signer.proof_sha256}
-                                  </div>
-                                ) : null}
-                              </div>
-                              <div className="flex items-center justify-center rounded-xl border border-[#E9EEEA] bg-white p-2.5">
-                                {signer.signature_data_url ? (
-                                  <img
-                                    src={signer.signature_data_url}
-                                    alt={`Signature of ${signer.name}`}
-                                    className="max-h-14 max-w-full object-contain"
-                                  />
-                                ) : (
-                                  <span className="text-[11px] text-[#5B6B70]">
-                                    Signature pending
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  ) : null}
-                </section>
-              ) : null}
-            </>
-          )}
-        </main>
-
-        {/* RIGHT INSPECTOR: Signers, CRM Deal Link, Message, Dispatch Actions */}
-        <aside className="flex flex-col gap-4">
-          {activeEnvelope ? (
-            <>
-              {/* Primary Action Card */}
-              <section className="rounded-3xl border border-[#CCD5D0] bg-white p-4 shadow-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={cn(
-                      'shrink-0 rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider',
-                      statusBadgeClasses(activeEnvelope.status),
-                    )}
-                  >
-                    {statusDisplayLabel(activeEnvelope.status)}
-                  </span>
-                  <span
-                    title={activeEnvelope.id}
-                    className="min-w-0 truncate font-mono text-[11px] text-[#5B6B70]"
-                  >
-                    {activeEnvelope.id}
-                  </span>
-                </div>
-
-                {activeEnvelope.status === 'draft' ? (
-                  <div className="mt-4 flex flex-col gap-2.5">
-                    <button
-                      type="button"
-                      disabled={sendMutation.isPending || updateMutation.isPending}
-                      onClick={() => void handleSendAgreement()}
-                      className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-[#C7DF4E] px-4 text-xs font-bold text-[#16232A] shadow-sm transition-all hover:brightness-95 disabled:opacity-50"
-                    >
-                      <Send className="size-3.5 shrink-0" aria-hidden="true" />
-                      {sendMutation.isPending ? 'Sending...' : 'Send Agreement'}
-                    </button>
-                    <Button
-                      variant="secondary"
-                      className="w-full"
-                      loading={updateMutation.isPending}
-                      onClick={() => void handleSaveChanges(false)}
-                    >
-                      <Save className="size-4" aria-hidden="true" />
-                      {isDirty ? 'Save Draft Changes' : 'Draft Saved'}
-                    </Button>
-                    <button
-                      type="button"
-                      disabled={deleteMutation.isPending}
-                      onClick={() => void handleDeleteDraft()}
-                      className="mt-1 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[#B42318] hover:underline"
-                    >
-                      <Trash2 className="size-3.5" aria-hidden="true" />
-                      Delete Draft
-                    </button>
-                  </div>
-                ) : null}
-
-                {activeEnvelope.status === 'sent' || activeEnvelope.status === 'viewed' ? (
-                  <div className="mt-4 flex flex-col gap-2.5">
-                    {primaryLiveSigner?.token ? (
-                      <>
-                        <a
-                          href={`/esign/${encodeURIComponent(primaryLiveSigner.token)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#C7DF4E] px-4 text-xs font-bold text-[#16232A] no-underline shadow-sm transition-all hover:brightness-95"
-                        >
-                          <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
-                          Open Live Signing Room
-                        </a>
-                        <Button
-                          variant="secondary"
-                          className="w-full"
-                          onClick={() =>
-                            copyText(
-                              `${window.location.origin}/esign/${primaryLiveSigner.token}`,
-                              'Signing link',
-                            )
-                          }
-                        >
-                          <Copy className="size-4" aria-hidden="true" />
-                          Copy Signing Link
-                        </Button>
-                      </>
-                    ) : null}
-                    <a
-                      href={`/api/v2/gtm/sign/envelopes/${encodeURIComponent(activeEnvelope.id)}/sealed-pdf`}
-                      download
-                      className="inline-flex h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#CCD5D0] bg-white px-4 text-xs font-semibold text-[#16232A] no-underline transition-all hover:bg-[#E9EEEA]"
-                    >
-                      <Download className="size-3.5 shrink-0" aria-hidden="true" />
-                      Download Sealed PDF
-                    </a>
-
-                    {!confirmVoidOpen ? (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmVoidOpen(true)}
-                        className="mt-1 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[#B42318] hover:underline"
-                      >
-                        <XCircle className="size-3.5" aria-hidden="true" />
-                        Void Envelope
-                      </button>
-                    ) : (
-                      <div className="mt-2 rounded-2xl border border-[#B42318]/40 bg-[#FDECEA] p-3">
-                        <p className="text-xs font-semibold text-[#B42318]">
-                          Revoke all signing links and void this envelope?
-                        </p>
-                        <input
-                          type="text"
-                          value={voidReason}
-                          onChange={(e) => setVoidReason(e.target.value)}
-                          placeholder="Optional reason (e.g. Updated commercial schedule)"
-                          className="mt-2 h-8 w-full rounded-lg border border-[#B42318]/30 bg-white px-2.5 text-xs text-[#16232A]"
-                        />
-                        <div className="mt-2 flex items-center gap-2">
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            loading={voidMutation.isPending}
-                            onClick={() => void handleVoidAgreement()}
-                          >
-                            Confirm Void
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setConfirmVoidOpen(false)}
-                          >
-                            Cancel
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ) : null}
-
-                {activeEnvelope.status === 'signed' ? (
-                  <div className="mt-4 flex flex-col gap-2.5">
-                    <div className="rounded-2xl bg-[#EEF5C7] p-3 text-xs text-[#16232A]">
-                      <div className="flex items-center gap-1.5 font-bold">
-                        <FileCheck2 className="size-4 shrink-0" aria-hidden="true" />
-                        Sealed &amp; SHA-256 Verified
-                      </div>
-                      <p className="mt-1 text-[11px] text-[#243843]">
-                        Completed {formatSignTimestamp(activeEnvelope.completed_at)}
-                      </p>
-                      {activeEnvelope.completion_sha256 ? (
-                        <code className="mt-1.5 block truncate font-mono text-[10px]">
-                          Seal: {activeEnvelope.completion_sha256}
-                        </code>
-                      ) : null}
-                    </div>
-                    <a
-                      href={`/api/v2/gtm/sign/envelopes/${encodeURIComponent(activeEnvelope.id)}/sealed-pdf`}
-                      download
-                      className="inline-flex h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#C7DF4E] px-4 text-xs font-bold text-[#16232A] no-underline shadow-sm transition-all hover:brightness-95"
-                    >
-                      <Download className="size-4 shrink-0" aria-hidden="true" />
-                      Download Sealed PDF
-                    </a>
-                    <Button
-                      className="w-full"
-                      onClick={() => setCanvasTab('certificate')}
-                    >
-                      <ShieldCheck className="size-4" aria-hidden="true" />
-                      Inspect Certificate
-                    </Button>
-                    {certQuery.data?.certificate ? (
-                      <Button
-                        variant="secondary"
-                        className="w-full"
-                        onClick={() => downloadCertificateHtml(certQuery.data!.certificate)}
-                      >
-                        <Download className="size-4" aria-hidden="true" />
-                        Download Certificate
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {activeEnvelope.status === 'voided' ? (
-                  <div className="mt-4 flex flex-col gap-2.5">
-                    <div className="rounded-2xl bg-[#FDECEA] p-3 text-xs text-[#B42318]">
-                      This envelope is voided. All recipient signing links have been revoked.
-                    </div>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      loading={deleteMutation.isPending}
-                      onClick={() => void handleDeleteDraft()}
-                    >
-                      <Trash2 className="size-3.5" aria-hidden="true" />
-                      Delete Voided Envelope
-                    </Button>
-                  </div>
-                ) : null}
-              </section>
-
-              {/* Signer Routing Card */}
-              <section className="rounded-3xl border border-[#CCD5D0] bg-white p-4 shadow-sm">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Users className="size-4 text-[#16232A]" aria-hidden="true" />
-                    <h2 className="font-display text-sm font-bold text-[#16232A]">
-                      Signer Routing ({draftSigners.length})
-                    </h2>
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-2.5">
-                  {draftSigners.map((signer) => {
-                    const fieldCount = draftFields.filter((f) => f.signer_id === signer.id).length;
-                    return (
-                      <div
-                        key={signer.id}
-                        className="rounded-2xl border border-[#CCD5D0] bg-[#E9EEEA]/35 p-3"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[#16232A] font-mono text-[10px] font-bold text-[#C7DF4E]">
-                                {signer.order}
-                              </span>
-                              <span className="truncate text-xs font-bold text-[#16232A]">
-                                {signer.name}
-                              </span>
-                            </div>
-                            <div className="mt-0.5 truncate font-mono text-[11px] text-[#5B6B70]">
-                              {signer.email}
-                            </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-[#5B6B70]">
-                              <span>{signer.role}</span>
-                              <span>|</span>
-                              <span>{fieldCount} assigned {fieldCount === 1 ? 'field' : 'fields'}</span>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <span
-                              className={cn(
-                                'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase',
-                                signer.status === 'signed'
-                                  ? 'bg-[#C7DF4E] text-[#16232A]'
-                                  : signer.status === 'viewed'
-                                    ? 'bg-[#FFE5D5] text-[#16232A]'
-                                    : 'bg-white text-[#5B6B70]',
-                              )}
-                            >
-                              {signer.status}
-                            </span>
-                            {isDraftEditable ? (
-                              <button
-                                type="button"
-                                aria-label={`Remove ${signer.name}`}
-                                onClick={() => handleRemoveSigner(signer.id)}
-                                className="inline-flex size-6 items-center justify-center rounded-full text-[#5B6B70] hover:bg-[#FDECEA] hover:text-[#B42318]"
-                              >
-                                <Trash2 className="size-3.5" aria-hidden="true" />
-                              </button>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        {signer.token && activeEnvelope.status !== 'voided' ? (
-                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[#CCD5D0] pt-2">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                copyText(
-                                  `${window.location.origin}/esign/${signer.token}`,
-                                  `${signer.name}'s signing link`,
-                                )
-                              }
-                              className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-[#16232A] shadow-2xs hover:bg-[#E9EEEA]"
-                            >
-                              <Copy className="size-3" aria-hidden="true" />
-                              Copy /esign link
-                            </button>
-                            <a
-                              href={`/esign/${encodeURIComponent(signer.token)}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-full bg-[#16232A] px-2.5 py-1 text-[11px] font-semibold text-[#C7DF4E] no-underline hover:bg-[#243843]"
-                            >
-                              <ExternalLink className="size-3" aria-hidden="true" />
-                              Signing Room
-                            </a>
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {isDraftEditable ? (
-                  <div className="mt-3.5 space-y-3 border-t border-[#E9EEEA] pt-3.5">
-                    {crmContacts.length > 0 ? (
-                      <label className="grid gap-1 text-xs font-medium text-[#16232A]">
-                        <span>Quick-pick from CRM Contacts</span>
-                        <select
-                          value={crmContactPickId}
-                          onChange={(e) => {
-                            if (e.target.value) handleAddSignerFromCrm(e.target.value);
-                          }}
-                          className="h-9 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A]"
-                        >
-                          <option value="">Select CRM contact...</option>
-                          {crmContacts
-                            .filter((ct) => Boolean(ct.primary_email))
-                            .map((ct) => (
-                              <option key={ct.id} value={ct.id}>
-                                {ct.full_name} ({ct.primary_email})
-                              </option>
-                            ))}
-                        </select>
-                      </label>
-                    ) : null}
-
-                    <div className="grid gap-2">
-                      <span className="text-xs font-medium text-[#16232A]">
-                        Or add external recipient
-                      </span>
-                      <input
-                        type="text"
-                        value={newSignerName}
-                        onChange={(e) => setNewSignerName(e.target.value)}
-                        placeholder="Full name (e.g. Clara Lindqvist)"
-                        className="h-9 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A]"
-                      />
-                      <input
-                        type="email"
-                        value={newSignerEmail}
-                        onChange={(e) => setNewSignerEmail(e.target.value)}
-                        placeholder="Email (e.g. clara@northwind.cloud)"
-                        className="h-9 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A]"
-                      />
-                      <input
-                        type="text"
-                        value={newSignerRole}
-                        onChange={(e) => setNewSignerRole(e.target.value)}
-                        placeholder="Role (e.g. Chief Revenue Officer)"
-                        className="h-9 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A]"
-                      />
-                      <Button variant="secondary" size="sm" onClick={handleAddSigner}>
-                        <UserPlus className="size-3.5" aria-hidden="true" />
-                        Add Signatory
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-              </section>
-
-              {/* Agreement Details & CRM Deal Automation Card */}
-              <section className="rounded-3xl border border-[#CCD5D0] bg-white p-4 shadow-sm">
-                <div className="mb-3 flex items-center gap-2">
-                  <Briefcase className="size-4 text-[#16232A]" aria-hidden="true" />
-                  <h2 className="font-display text-sm font-bold text-[#16232A]">
-                    Deal &amp; Envelope Details
-                  </h2>
-                </div>
-
-                <div className="grid gap-3 text-xs">
-                  <label className="grid gap-1 font-medium text-[#16232A]">
-                    <span>Agreement Title</span>
-                    <input
-                      type="text"
-                      disabled={isLocked}
-                      value={draftTitle}
-                      onChange={(e) => {
-                        setDraftTitle(e.target.value);
-                        setIsDirty(true);
-                      }}
-                      className="h-9 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A] disabled:bg-[#E9EEEA]/50"
-                    />
-                  </label>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="grid gap-1 font-medium text-[#16232A]">
-                      <span>Company</span>
-                      <input
-                        type="text"
-                        disabled={isLocked}
-                        value={draftCompany}
-                        onChange={(e) => {
-                          setDraftCompany(e.target.value);
-                          setIsDirty(true);
-                        }}
-                        placeholder="Counterparty"
-                        className="h-9 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A] disabled:bg-[#E9EEEA]/50"
-                      />
-                    </label>
-                    <label className="grid gap-1 font-medium text-[#16232A]">
-                      <span>Value (EUR)</span>
-                      <input
-                        type="number"
-                        min={0}
-                        disabled={isLocked}
-                        value={draftValueEur}
-                        onChange={(e) => {
-                          setDraftValueEur(e.target.value);
-                          setIsDirty(true);
-                        }}
-                        placeholder="145000"
-                        className="h-9 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A] disabled:bg-[#E9EEEA]/50"
-                      />
-                    </label>
-                  </div>
-
-                  <label className="grid gap-1 font-medium text-[#16232A]">
-                    <span>Linked CRM Deal (auto-wins on sign)</span>
-                    <select
-                      disabled={isLocked}
-                      value={draftDealId}
-                      onChange={(e) => {
-                        setDraftDealId(e.target.value);
-                        setIsDirty(true);
-                      }}
-                      className="h-9 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A] disabled:bg-[#E9EEEA]/50"
-                    >
-                      <option value="">No CRM deal linked</option>
-                      {crmDeals.map((deal) => (
-                        <option key={deal.id} value={deal.id}>
-                          {deal.title} ({deal.stage})
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-[11px] font-normal text-[#5B6B70]">
-                      Completing all signatures automatically advances the linked deal to Won and announces in #wins.
-                    </span>
-                  </label>
-
-                  <label className="grid gap-1 font-medium text-[#16232A]">
-                    <span>Note to Signatories</span>
-                    <textarea
-                      rows={3}
-                      disabled={isLocked}
-                      value={draftMessage}
-                      onChange={(e) => {
-                        setDraftMessage(e.target.value);
-                        setIsDirty(true);
-                      }}
-                      placeholder="Add a clear note shown inside the signing room..."
-                      className="rounded-xl border border-[#CCD5D0] bg-white p-2.5 text-xs text-[#16232A] disabled:bg-[#E9EEEA]/50"
-                    />
-                  </label>
-
-                  {!isLocked && isDirty ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      loading={updateMutation.isPending}
-                      onClick={() => void handleSaveChanges(false)}
-                    >
-                      <Check className="size-3.5" aria-hidden="true" />
-                      Save Metadata
-                    </Button>
-                  ) : null}
-                </div>
-              </section>
-            </>
-          ) : null}
-        </aside>
-      </div>
-
-      {/* NEW AGREEMENT MODAL */}
-      <Dialog open={createModalOpen} onOpenChange={setCreateModalOpen}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader>
-            <DialogTitle>Create New Rain Agreement</DialogTitle>
-            <DialogDescription>
-              Start from a vetted Rain legal template or upload a custom PDF up to 3 MB.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="grid gap-4">
+          <div className="grid gap-4 p-4">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {SIGN_TEMPLATE_META.map((tpl) => (
-                <button
-                  key={tpl.kind}
-                  type="button"
-                  onClick={() => setCreateTemplateKind(tpl.kind)}
-                  className={cn(
-                    'rounded-2xl border p-3 text-left transition-all',
-                    createTemplateKind === tpl.kind
-                      ? 'border-[#16232A] bg-[#16232A] text-white'
-                      : 'border-[#CCD5D0] bg-[#E9EEEA]/35 text-[#16232A] hover:border-[#16232A]',
-                  )}
-                >
-                  <div className="text-xs font-bold">{tpl.shortLabel}</div>
-                  <div
+              {SIGN_TEMPLATE_META.map((tpl) => {
+                const active = createTemplateKind === tpl.kind;
+                return (
+                  <button
+                    key={tpl.kind}
+                    type="button"
+                    onClick={() => setCreateTemplateKind(tpl.kind)}
                     className={cn(
-                      'mt-0.5 text-[10px]',
-                      createTemplateKind === tpl.kind ? 'text-[#C7DF4E]' : 'text-[#5B6B70]',
+                      'rounded-[8px] border p-3 text-left transition-colors',
+                      active
+                        ? 'border-primary bg-surface-subtle'
+                        : 'border-border bg-card hover:border-border-strong hover:bg-surface-subtle/50',
                     )}
                   >
-                    {tpl.label}
-                  </div>
-                </button>
-              ))}
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-semibold text-heading">{tpl.shortLabel}</span>
+                      {active ? (
+                        <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+                      ) : null}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-muted-foreground">{tpl.label}</div>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-xs font-medium text-[#16232A] sm:col-span-2">
+              <label className="grid gap-1 text-xs font-medium text-heading sm:col-span-2">
                 <span>Agreement Title (optional)</span>
                 <input
                   type="text"
                   value={createTitle}
                   onChange={(e) => setCreateTitle(e.target.value)}
                   placeholder="Leave blank to auto-generate from template and company"
-                  className="h-10 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A]"
+                  className="h-9 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
                 />
               </label>
 
-              <label className="grid gap-1 text-xs font-medium text-[#16232A]">
+              <label className="grid gap-1 text-xs font-medium text-heading">
                 <span>Counterparty Company</span>
                 <input
                   type="text"
                   value={createCompany}
                   onChange={(e) => setCreateCompany(e.target.value)}
                   placeholder="e.g. Northwind Cloud"
-                  className="h-10 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A]"
+                  className="h-9 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
                 />
               </label>
 
-              <label className="grid gap-1 text-xs font-medium text-[#16232A]">
+              <label className="grid gap-1 text-xs font-medium text-heading">
                 <span>Commercial Value (EUR)</span>
                 <input
                   type="number"
@@ -2500,16 +2585,16 @@ export function SignStudioPage() {
                   value={createDealValue}
                   onChange={(e) => setCreateDealValue(e.target.value)}
                   placeholder="e.g. 120000"
-                  className="h-10 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A]"
+                  className="h-9 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
                 />
               </label>
 
-              <label className="grid gap-1 text-xs font-medium text-[#16232A] sm:col-span-2">
+              <label className="grid gap-1 text-xs font-medium text-heading sm:col-span-2">
                 <span>Link CRM Deal (optional)</span>
                 <select
                   value={createDealId}
                   onChange={(e) => setCreateDealId(e.target.value)}
-                  className="h-10 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A]"
+                  className="h-9 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
                 >
                   <option value="">None</option>
                   {crmDeals.map((deal) => (
@@ -2521,8 +2606,8 @@ export function SignStudioPage() {
               </label>
             </div>
 
-            <div className="rounded-2xl border border-[#CCD5D0] bg-[#E9EEEA]/35 p-3.5">
-              <div className="mb-2 text-xs font-semibold text-[#16232A]">
+            <div className="rounded-[8px] border border-border bg-surface-subtle/50 p-3.5">
+              <div className="mb-2 text-xs font-semibold text-heading">
                 Primary Signatory (optional, can add later)
               </div>
               <div className="grid gap-2 sm:grid-cols-3">
@@ -2531,26 +2616,26 @@ export function SignStudioPage() {
                   value={createSignerName}
                   onChange={(e) => setCreateSignerName(e.target.value)}
                   placeholder="Full name"
-                  className="h-9 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A]"
+                  className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
                 />
                 <input
                   type="email"
                   value={createSignerEmail}
                   onChange={(e) => setCreateSignerEmail(e.target.value)}
                   placeholder="Email address"
-                  className="h-9 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A]"
+                  className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
                 />
                 <input
                   type="text"
                   value={createSignerRole}
                   onChange={(e) => setCreateSignerRole(e.target.value)}
                   placeholder="Role"
-                  className="h-9 rounded-xl border border-[#CCD5D0] bg-white px-3 text-xs text-[#16232A]"
+                  className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
                 />
               </div>
             </div>
 
-            <div className="rounded-2xl border border-dashed border-[#7C8D92] bg-white p-3.5">
+            <div className="rounded-[8px] border border-dashed border-border-strong bg-card p-3.5">
               <input
                 ref={createPdfInputRef}
                 type="file"
@@ -2560,10 +2645,10 @@ export function SignStudioPage() {
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs">
-                  <span className="font-semibold text-[#16232A]">
+                  <span className="font-semibold text-heading">
                     {createPdfFilename ? `Attached: ${createPdfFilename}` : 'Optional PDF Upload'}
                   </span>
-                  <p className="text-[11px] text-[#5B6B70]">
+                  <p className="text-[11px] text-muted-foreground">
                     Attach a signed-ready PDF up to 3 MB, or edit Rain Markdown clauses directly.
                   </p>
                 </div>
@@ -2579,26 +2664,134 @@ export function SignStudioPage() {
             </div>
 
             {envelopesQuery.isError ? (
-              <div className="flex items-center gap-2 rounded-xl bg-[#FDECEA] p-3 text-xs text-[#B42318]">
+              <div className="flex items-center gap-2 rounded-[8px] border border-danger/30 bg-danger-soft p-3 text-xs text-danger">
                 <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
                 Could not reach Elephant Sign backend.
               </div>
             ) : null}
+
+            <div className="flex items-center justify-end gap-2 border-t border-divider pt-3">
+              <Button variant="secondary" size="sm" onClick={() => setStudioTab('agreements')}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                loading={createMutation.isPending}
+                onClick={() => void handleCreateAgreement()}
+              >
+                <FilePlus2 className="size-3.5" aria-hidden="true" />
+                Create Agreement Draft
+              </Button>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {/* TAB 3: VETTED TEMPLATES LIBRARY */}
+      {studioTab === 'templates' ? (
+        <section className="studio-panel">
+          <div className="studio-panel-h justify-between border-b border-divider">
+            <div>
+              <h2>Vetted Rain Legal Templates</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                One-click templates pre-configured with commercial schedules, GDPR clauses, and
+                SHA-256 sealing.
+              </p>
+            </div>
+            <span className="studio-pill font-mono text-[11px]">
+              {SIGN_TEMPLATE_META.length} templates
+            </span>
           </div>
 
-          <DialogFooter>
-            <Button variant="secondary" onClick={() => setCreateModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              loading={createMutation.isPending}
-              onClick={() => void handleCreateFromModal()}
-            >
-              Create Agreement Draft
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+            {SIGN_TEMPLATE_META.map((tpl) => (
+              <article
+                key={tpl.kind}
+                className="flex flex-col justify-between gap-3 rounded-[10px] border border-border bg-card p-4 transition-colors hover:border-border-strong"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="studio-pill font-mono text-[10.5px]">{tpl.shortLabel}</span>
+                    {tpl.kind === 'custom_pdf' ? (
+                      <FileUp className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                    ) : (
+                      <FileText className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                    )}
+                  </div>
+                  <h3 className="text-[14px] font-semibold text-heading">{tpl.label}</h3>
+                  <p className="text-xs leading-relaxed text-muted-foreground">{tpl.summary}</p>
+                </div>
+
+                <div className="border-t border-divider pt-3">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="w-full"
+                    disabled={createMutation.isPending}
+                    onClick={() => void handleQuickTemplateCreate(tpl.kind)}
+                  >
+                    {tpl.kind === 'custom_pdf' ? (
+                      <>
+                        <FileUp className="size-3.5" aria-hidden="true" />
+                        Upload Custom PDF
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="size-3.5" aria-hidden="true" />
+                        Create Draft from Template
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* TAB 4: AUDIT TRAIL & SHA-256 CERTIFICATES */}
+      {studioTab === 'audit' ? (
+        <div className="space-y-4">
+          {envelopes.length > 0 ? (
+            <div className="studio-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-medium text-heading">Inspecting Envelope:</span>
+                <select
+                  aria-label="Select envelope for audit trail"
+                  value={activeEnvelope?.id ?? ''}
+                  onChange={(e) => {
+                    if (e.target.value) selectEnvelope(e.target.value);
+                  }}
+                  className="h-8 rounded-[6px] border border-input bg-card px-2.5 text-xs text-foreground"
+                >
+                  {envelopes.map((env) => (
+                    <option key={env.id} value={env.id}>
+                      {env.title} ({statusDisplayLabel(env.status)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {activeEnvelope ? (
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  SHA-256: {activeEnvelope.document_sha256.slice(0, 20)}...
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
+          {!activeEnvelope ? (
+            <div className="studio-panel p-8 text-center text-xs text-muted-foreground">
+              Select or create an agreement to inspect its cryptographic audit trail and certificate
+              of completion.
+            </div>
+          ) : (
+            <div className="grid gap-4 lg:grid-cols-2">
+              {renderAuditTimelinePanel()}
+              {renderCertificatePanel()}
+            </div>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

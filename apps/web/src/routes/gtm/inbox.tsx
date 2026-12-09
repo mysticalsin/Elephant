@@ -173,20 +173,16 @@ const INTENT_META: Record<
   {
     label: string;
     tone: 'success' | 'warning' | 'danger' | 'neutral';
-    accentClass?: string;
+    dot: string;
   }
 > = {
-  interested: { label: 'Interested', tone: 'success' },
-  not_now: { label: 'Not Now', tone: 'warning' },
-  objection: { label: 'Objection', tone: 'warning' },
-  ooo: { label: 'Out of Office', tone: 'neutral' },
-  unsubscribe: { label: 'Unsubscribe', tone: 'danger' },
-  referral: {
-    label: 'Referral',
-    tone: 'neutral',
-    accentClass: 'bg-eclaircie-soft text-averse dark:bg-averse-mid dark:text-eclaircie',
-  },
-  unclear: { label: 'Unclear', tone: 'neutral' },
+  interested: { label: 'Interested', tone: 'success', dot: 'var(--studio-green)' },
+  not_now: { label: 'Not Now', tone: 'warning', dot: 'var(--studio-blue)' },
+  objection: { label: 'Objection', tone: 'warning', dot: 'var(--studio-amber)' },
+  ooo: { label: 'Out of Office', tone: 'neutral', dot: 'var(--studio-amber)' },
+  unsubscribe: { label: 'Unsubscribe', tone: 'danger', dot: 'var(--studio-red)' },
+  referral: { label: 'Referral', tone: 'neutral', dot: 'var(--studio-teal)' },
+  unclear: { label: 'Unclear', tone: 'neutral', dot: 'var(--studio-gray)' },
 };
 
 const ALL_INTENTS: readonly ReplyIntent[] = [
@@ -202,10 +198,13 @@ const ALL_INTENTS: readonly ReplyIntent[] = [
 function intentBadgeInfo(intent: string): {
   label: string;
   tone: 'success' | 'warning' | 'danger' | 'neutral';
-  accentClass?: string;
+  dot: string;
 } {
   if (intent in INTENT_META) return INTENT_META[intent as ReplyIntent];
-  return { label: intent || 'Unclear', tone: 'neutral' };
+  if (intent === 'question') {
+    return { label: 'Question', tone: 'neutral', dot: 'var(--studio-blue)' };
+  }
+  return { label: intent || 'Unclear', tone: 'neutral', dot: 'var(--studio-gray)' };
 }
 
 function parseSuggestedSkills(raw: unknown): string[] {
@@ -402,6 +401,14 @@ export default function GtmInboxPage() {
   const parsedSearch = useMemo(() => parseInboxSearchQuery(operatorQuery), [operatorQuery]);
 
   const rawThreadList = threads.data ?? [];
+  const inboxStats = useMemo(() => {
+    const open = rawThreadList.filter((t) => t.status !== 'handled').length;
+    const interested = rawThreadList.filter((t) => t.latest_intent === 'interested').length;
+    const handled = rawThreadList.filter((t) => t.status === 'handled').length;
+    const flagged = rawThreadList.filter((t) => t.prompt_injection_flagged).length;
+    return { open, interested, handled, flagged };
+  }, [rawThreadList]);
+
   const threadList = useMemo(() => {
     if (parsedSearch.operators.length === 0 && parsedSearch.terms.length === 0) {
       return rawThreadList;
@@ -454,6 +461,13 @@ export default function GtmInboxPage() {
     return threadList[0] ?? null;
   }, [threadList, selectedThreadId]);
 
+  const selectedContactInfo = selectedThread?.contact_id
+    ? contactsById.get(selectedThread.contact_id)
+    : undefined;
+  const selectedCompanyName = selectedThread?.company_id
+    ? companiesById.get(selectedThread.company_id)
+    : undefined;
+
   const messages = useGtmInboxMessages(selectedThread?.id ?? null);
   const messageList = messages.data ?? [];
 
@@ -471,6 +485,13 @@ export default function GtmInboxPage() {
     const insertion = `Here is a direct booking link if easier: ${bookingUrl}`;
     setReplyDraft(base ? `${base}\n\n${insertion}` : insertion);
     toast.success({ title: 'Booking link inserted' });
+  }
+
+  function handleApplyAiDraft() {
+    if (!selectedThread?.suggested_reply) return;
+    setReplyDraft(selectedThread.suggested_reply);
+    replyTextareaRef.current?.focus();
+    toast.success({ title: 'Rain Playbook draft loaded' });
   }
 
   async function handleSendReply() {
@@ -666,7 +687,7 @@ export default function GtmInboxPage() {
     <div className="space-y-4">
       <PageHeader
         title="Inbox"
-        description="All Email and LinkedIn prospect replies in one place, automatically sorted by buyer intent."
+        description="All Email and LinkedIn prospect replies in one calm workspace, automatically triaged by buyer intent."
         actions={
           <Button size="sm" variant="secondary" onClick={() => setIngestOpen(true)}>
             <MailPlus aria-hidden="true" />
@@ -677,12 +698,70 @@ export default function GtmInboxPage() {
 
       <GtmCoreStatusBanner errors={[threads.error, messages.error]} />
 
-      {/* Search Operators Bar + Live Operator Chips + Keyboard Shortcut Legend */}
-      <div className="space-y-2.5 rounded-2xl border border-border bg-card p-3.5 shadow-xs">
+      {/* 4-Column Connected Hairline Stat Strip */}
+      <section aria-label="Inbox metrics" className="studio-stats">
+        <div className="studio-stat">
+          <span className="studio-stat-k">
+            <span
+              className="studio-pill-dot"
+              style={{ background: 'var(--studio-blue)' }}
+              aria-hidden="true"
+            />
+            Open Threads
+          </span>
+          <span className="studio-stat-v">{inboxStats.open}</span>
+          <span className="studio-stat-d">
+            {rawThreadList.length} total conversation{rawThreadList.length === 1 ? '' : 's'}
+          </span>
+        </div>
+        <div className="studio-stat">
+          <span className="studio-stat-k">
+            <span
+              className="studio-pill-dot"
+              style={{ background: 'var(--studio-green)' }}
+              aria-hidden="true"
+            />
+            Interested Buyers
+          </span>
+          <span className="studio-stat-v">{inboxStats.interested}</span>
+          <span className="studio-stat-d">High-intent replies ready to book</span>
+        </div>
+        <div className="studio-stat">
+          <span className="studio-stat-k">
+            <span
+              className="studio-pill-dot"
+              style={{ background: 'var(--studio-teal)' }}
+              aria-hidden="true"
+            />
+            Handled Today
+          </span>
+          <span className="studio-stat-v">{inboxStats.handled}</span>
+          <span className="studio-stat-d">Triaged or replied</span>
+        </div>
+        <div className="studio-stat">
+          <span className="studio-stat-k">
+            <span
+              className="studio-pill-dot"
+              style={{ background: inboxStats.flagged > 0 ? 'var(--studio-red)' : 'var(--studio-amber)' }}
+              aria-hidden="true"
+            />
+            Avg Response
+          </span>
+          <span className="studio-stat-v">&lt; 15m</span>
+          <span className="studio-stat-d">
+            {inboxStats.flagged > 0
+              ? `${inboxStats.flagged} thread isolated by safety check`
+              : 'Target buyer response SLA'}
+          </span>
+        </div>
+      </section>
+
+      {/* Search Operators Bar + Segmented Buyer Intent Filter */}
+      <section className="studio-panel p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[240px] flex-1">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-ardoise dark:text-muted-foreground"
+              className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
             />
             <input
@@ -692,293 +771,276 @@ export default function GtmInboxPage() {
               onChange={(e) => setOperatorQuery(e.target.value)}
               placeholder="Filter with operators: channel:linkedin intent:interested status:open from:clara"
               aria-label="Search inbox with operators"
-              className="h-9 w-full rounded-xl border border-border bg-bruine/35 pl-9 pr-8 font-mono text-xs text-foreground placeholder:font-sans placeholder:text-ardoise focus:border-averse focus:bg-card focus:outline-none dark:bg-muted/40 dark:placeholder:text-muted-foreground"
+              className="h-8 w-full rounded-[6px] border border-border-strong bg-surface-subtle/60 pl-8 pr-8 font-mono text-xs text-foreground placeholder:font-sans placeholder:text-muted-foreground focus:border-primary focus:bg-card focus:outline-none"
             />
             {operatorQuery ? (
               <button
                 type="button"
                 onClick={() => setOperatorQuery('')}
                 aria-label="Clear search operators"
-                className="absolute right-2 top-1/2 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-ardoise hover:bg-bruine hover:text-heading"
+                className="absolute right-2 top-1/2 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-surface-subtle hover:text-heading"
               >
                 <X className="size-3.5" aria-hidden="true" />
               </button>
             ) : null}
           </div>
 
-          {/* Sleek Keyboard Triage Legend */}
+          {/* Compact Keyboard Triage Legend */}
           <div
             aria-label="Keyboard triage shortcuts"
-            className="hidden flex-wrap items-center gap-2 rounded-xl border border-border bg-bruine/45 px-3 py-1.5 font-mono text-[10px] text-ardoise lg:inline-flex dark:bg-muted/50 dark:text-muted-foreground"
+            className="hidden flex-wrap items-center gap-2 rounded-[6px] border border-border bg-surface-subtle/70 px-2.5 py-1 font-mono text-[10.5px] text-muted-foreground lg:inline-flex"
           >
-            <Keyboard className="size-3.5 text-averse dark:text-pousse" aria-hidden="true" />
-            <span className="inline-flex items-center gap-1">
-              <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-semibold text-heading">
-                j
-              </kbd>
-              <span>Next</span>
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-semibold text-heading">
-                k
-              </kbd>
-              <span>Prev</span>
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-semibold text-heading">
-                e
-              </kbd>
-              <span>Handled</span>
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-semibold text-heading">
-                r
-              </kbd>
-              <span>Reply</span>
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-semibold text-heading">
-                /
-              </kbd>
-              <span>Filter</span>
-            </span>
+            <Keyboard className="size-3.5 text-foreground" aria-hidden="true" />
+            {(
+              [
+                ['j', 'Next'],
+                ['k', 'Prev'],
+                ['e', 'Handled'],
+                ['r', 'Reply'],
+                ['/', 'Filter'],
+              ] as const
+            ).map(([k, label]) => (
+              <span key={k} className="inline-flex items-center gap-1">
+                <kbd className="rounded-[4px] border border-border-strong bg-card px-1.5 py-0.5 font-semibold text-heading">
+                  {k}
+                </kbd>
+                <span>{label}</span>
+              </span>
+            ))}
           </div>
         </div>
 
-        {/* Live Parsed Operator Pills + Quick Insert Operators */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {parsedSearch.operators.map((op, idx) => (
-            <span
-              key={`${op.raw}-${idx}`}
-              className="inline-flex items-center gap-1 rounded-full bg-averse px-2.5 py-0.5 font-mono text-[11px] font-semibold text-pousse dark:bg-pousse dark:text-averse"
-            >
-              <span>
-                {op.exclude ? '-' : ''}
-                {op.name}:{op.value}
-              </span>
-              <button
-                type="button"
-                onClick={() => setOperatorQuery((prev) => removeOperatorToken(prev, op.raw))}
-                aria-label={`Remove ${op.raw} filter`}
-                className="inline-flex size-3.5 items-center justify-center rounded-full hover:opacity-75"
-              >
-                <X className="size-2.5" aria-hidden="true" />
-              </button>
-            </span>
-          ))}
-
-          {parsedSearch.operators.length > 0 ? (
-            <span className="mx-0.5 text-xs text-border" aria-hidden="true">
-              |
-            </span>
-          ) : null}
-
-          <span className="font-mono text-[10px] uppercase tracking-wider text-ardoise dark:text-muted-foreground">
-            Operators:
-          </span>
-          {QUICK_INBOX_OPERATORS.map((preset) => {
-            const active = parsedSearch.operators.some(
-              (op) => `${op.name}:${op.value}` === preset.token && !op.exclude,
-            );
-            return (
-              <button
-                key={preset.token}
-                type="button"
-                onClick={() => setOperatorQuery((prev) => toggleOperatorToken(prev, preset.token))}
-                className={cn(
-                  'rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium transition-colors',
-                  active
-                    ? 'border-pousse bg-pousse-soft text-averse font-semibold'
-                    : 'border-border bg-bruine/45 text-ardoise hover:border-averse/45 hover:text-heading dark:bg-muted/45 dark:text-muted-foreground',
-                )}
-              >
-                {preset.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Buyer Intent Filter Bar */}
-      <div
-        className="flex flex-wrap items-center gap-1.5"
-        role="group"
-        aria-label="Filter by buyer intent"
-      >
-        <Button
-          size="sm"
-          variant={intentFilter === '' ? 'primary' : 'secondary'}
-          className="h-8 px-3 text-xs"
-          onClick={() => setIntentFilter('')}
-        >
-          All Replies ({threadList.length})
-        </Button>
-        {ALL_INTENTS.map((intent) => (
-          <Button
-            key={intent}
-            size="sm"
-            variant={intentFilter === intent ? 'primary' : 'secondary'}
-            className="h-8 px-3 text-xs"
-            onClick={() => setIntentFilter(intent)}
+        {/* Intent Segmented Switcher + Operator Chips */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            className="studio-seg flex-wrap"
+            role="group"
+            aria-label="Filter by buyer intent"
           >
-            {INTENT_META[intent].label}
-          </Button>
-        ))}
-      </div>
+            <button
+              type="button"
+              data-active={intentFilter === '' ? 'true' : 'false'}
+              className="studio-seg-btn"
+              onClick={() => setIntentFilter('')}
+            >
+              All Replies ({threadList.length})
+            </button>
+            {ALL_INTENTS.map((intent) => (
+              <button
+                key={intent}
+                type="button"
+                data-active={intentFilter === intent ? 'true' : 'false'}
+                className="studio-seg-btn"
+                onClick={() => setIntentFilter(intent)}
+              >
+                <span
+                  className="studio-pill-dot"
+                  style={{ background: INTENT_META[intent].dot }}
+                  aria-hidden="true"
+                />
+                {INTENT_META[intent].label}
+              </button>
+            ))}
+          </div>
 
-      <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
-        {/* Thread List */}
-        <aside className="max-h-[calc(100dvh-16rem)] min-h-[420px] space-y-2 overflow-y-auto pr-1">
-          {threadList.length === 0 ? (
-            <EmptyState
-              icon={Inbox}
-              title={operatorQuery ? 'No matching replies' : 'No replies yet'}
-              description={
-                operatorQuery
-                  ? 'Clear one or more search operators to see all prospect conversations.'
-                  : 'Email and LinkedIn prospect replies appear here automatically, grouped by buyer intent.'
-              }
-              className="py-10"
-            />
-          ) : (
-            threadList.map((thread) => {
-              const active = selectedThread?.id === thread.id;
-              const badge = intentBadgeInfo(thread.latest_intent);
-              const linkedContact = thread.contact_id ? contactsById.get(thread.contact_id) : undefined;
+          <div className="flex flex-wrap items-center gap-1.5">
+            {parsedSearch.operators.map((op, idx) => (
+              <span
+                key={`${op.raw}-${idx}`}
+                className="inline-flex h-[21px] items-center gap-1 rounded-[5px] bg-primary px-2 font-mono text-[11px] font-medium text-primary-foreground"
+              >
+                <span>
+                  {op.exclude ? '-' : ''}
+                  {op.name}:{op.value}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOperatorQuery((prev) => removeOperatorToken(prev, op.raw))}
+                  aria-label={`Remove ${op.raw} filter`}
+                  className="inline-flex size-3.5 items-center justify-center rounded-full hover:opacity-75"
+                >
+                  <X className="size-2.5" aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+
+            {QUICK_INBOX_OPERATORS.map((preset) => {
+              const active = parsedSearch.operators.some(
+                (op) => `${op.name}:${op.value}` === preset.token && !op.exclude,
+              );
               return (
                 <button
-                  key={thread.id}
-                  ref={(el) => {
-                    if (el) threadButtonRefs.current.set(thread.id, el);
-                    else threadButtonRefs.current.delete(thread.id);
-                  }}
+                  key={preset.token}
                   type="button"
-                  onClick={() => {
-                    setSelectedThreadId(thread.id);
-                    setReplyDraft(thread.suggested_reply);
-                  }}
-                  className={`w-full rounded-2xl border p-3 text-left transition-colors ${
+                  onClick={() =>
+                    setOperatorQuery((prev) => toggleOperatorToken(prev, preset.token))
+                  }
+                  className={cn(
+                    'studio-pill font-mono text-[10.5px] transition-colors',
                     active
-                      ? 'border-primary bg-accent/50 shadow-xs'
-                      : 'border-border bg-card hover:border-primary/40'
-                  }`}
+                      ? 'border-primary bg-primary/10 text-heading'
+                      : 'hover:border-border-strong hover:text-heading',
+                  )}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <Badge
-                        tone={badge.tone}
-                        className={cn('rounded-[6px]', badge.accentClass)}
-                      >
-                        {badge.label}
-                      </Badge>
-                      <Badge tone="neutral" className="rounded-[6px] font-mono">
-                        {thread.channel}
-                      </Badge>
-                    </div>
-                    {thread.prompt_injection_flagged ? (
-                      <Badge tone="danger" className="rounded-[6px]">
-                        <ShieldAlert aria-hidden="true" />
-                        Safety Check
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <p className="mt-1.5 truncate text-sm font-semibold text-heading">
-                    {thread.subject || '(No subject)'}
-                  </p>
-                  {linkedContact?.name ? (
-                    <p className="mt-0.5 truncate text-[11px] font-medium text-ardoise dark:text-muted-foreground">
-                      {linkedContact.name}
-                    </p>
-                  ) : null}
-                  <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                    <span className="capitalize">{thread.status}</span>
-                    <time
-                      dateTime={thread.last_message_at}
-                      title={thread.last_message_at}
-                      className="font-mono text-[11px]"
-                    >
-                      {formatHumanTimestamp(thread.last_message_at)}
-                    </time>
-                  </div>
+                  {preset.label}
                 </button>
               );
-            })
-          )}
-        </aside>
+            })}
+          </div>
+        </div>
+      </section>
 
-        {/* Thread Inspector + Suggested Reply */}
-        <div className="min-w-0 space-y-3">
-          {selectedThread ? (
-            <>
-              {hasInjectionQuarantine ? (
-                <div
-                  role="alert"
-                  className="space-y-1.5 rounded-2xl border border-danger/40 bg-danger-soft px-4 py-3 text-xs text-danger"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="inline-flex items-center gap-2 text-sm font-semibold">
-                      <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
-                      Safety Check Active
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      <Badge tone="danger" className="rounded-[6px] font-mono">
-                        Prompt Safety Isolation
-                      </Badge>
-                      <Badge tone="danger" className="rounded-[6px] font-mono">
-                        Rule: ELEPHANT-SAFE-001
-                      </Badge>
-                    </div>
-                  </div>
-                  <p className="leading-snug">
-                    Suspicious instructions in this reply were isolated so Elephant AI cannot act on
-                    them automatically. Review the message manually before replying.
-                  </p>
-                  {lastSecurityRules.length > 0 ? (
-                    <ul className="list-disc space-y-1 pl-5">
-                      {lastSecurityRules.map((rule, idx) => (
-                        <li key={`${rule.rule_id}-${idx}`}>
-                          <span className="font-mono font-semibold">{rule.rule_id}</span> (
-                          {rule.owasp_llm}): {rule.reason}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              ) : null}
+      {/* Unified 2-Pane Hairline Inbox */}
+      <section className="studio-panel overflow-hidden">
+        <div className="grid min-h-[520px] xl:grid-cols-[336px_minmax(0,1fr)]">
+          {/* Warm-Stone Left Thread List */}
+          <aside className="flex max-h-[calc(100dvh-18rem)] min-h-[380px] flex-col border-b border-border bg-surface-side/50 xl:max-h-[calc(100dvh-16rem)] xl:border-b-0 xl:border-r">
+            <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
+              <span className="text-xs font-semibold text-heading">
+                Conversations ({threadList.length})
+              </span>
+              <span className="font-mono text-[11px] text-muted-foreground">
+                j / k to navigate
+              </span>
+            </div>
 
-              <section className="space-y-3 rounded-3xl border border-border bg-card p-4 shadow-(--shadow-card) sm:p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {threadList.length === 0 ? (
+                <EmptyState
+                  icon={Inbox}
+                  title={operatorQuery ? 'No matching replies' : 'No replies yet'}
+                  description={
+                    operatorQuery
+                      ? 'Clear one or more search operators to see all prospect conversations.'
+                      : 'Email and LinkedIn prospect replies appear here automatically, grouped by buyer intent.'
+                  }
+                  className="py-10"
+                />
+              ) : (
+                threadList.map((thread) => {
+                  const active = selectedThread?.id === thread.id;
+                  const badge = intentBadgeInfo(thread.latest_intent);
+                  const linkedContact = thread.contact_id
+                    ? contactsById.get(thread.contact_id)
+                    : undefined;
+                  return (
+                    <button
+                      key={thread.id}
+                      ref={(el) => {
+                        if (el) threadButtonRefs.current.set(thread.id, el);
+                        else threadButtonRefs.current.delete(thread.id);
+                      }}
+                      type="button"
+                      onClick={() => {
+                        setSelectedThreadId(thread.id);
+                        setReplyDraft(thread.suggested_reply);
+                      }}
+                      className={cn(
+                        'w-full border-b border-divider px-3.5 py-3 text-left transition-colors',
+                        active
+                          ? 'border-l-2 border-l-primary bg-card shadow-[0_1px_2px_rgba(28,25,20,0.04)]'
+                          : 'border-l-2 border-l-transparent hover:bg-card/65',
+                      )}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="studio-pill">
+                            <span
+                              className="studio-pill-dot"
+                              style={{ background: badge.dot }}
+                              aria-hidden="true"
+                            />
+                            {badge.label}
+                          </span>
+                          <span className="studio-pill font-mono text-[10.5px]">
+                            {thread.channel}
+                          </span>
+                        </div>
+                        {thread.prompt_injection_flagged ? (
+                          <span className="inline-flex h-[21px] items-center gap-1 rounded-[5px] border border-danger/30 bg-danger-soft px-1.5 text-[11px] font-medium text-danger">
+                            <ShieldAlert className="size-3" aria-hidden="true" />
+                            Safety Check
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <p className="mt-1.5 truncate text-[13px] font-semibold text-heading">
+                        {thread.subject || '(No subject)'}
+                      </p>
+
+                      {linkedContact?.name ? (
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {linkedContact.name}
+                        </p>
+                      ) : null}
+
+                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <span className="capitalize">{thread.status}</span>
+                        <time
+                          dateTime={thread.last_message_at}
+                          title={thread.last_message_at}
+                          className="font-mono text-[10.5px] tabular-nums"
+                        >
+                          {formatHumanTimestamp(thread.last_message_at)}
+                        </time>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+
+          {/* Right Reading Pane & Reply Composer */}
+          <div className="flex min-w-0 flex-col bg-card">
+            {selectedThread ? (
+              <>
+                {/* Reading Pane Hairline Header */}
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-3.5">
                   <div className="min-w-0">
-                    <h2 className="truncate text-base font-semibold text-heading">
+                    <h2 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-heading">
                       {selectedThread.subject || 'Reply Thread'}
                     </h2>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    {selectedContactInfo?.name || selectedCompanyName ? (
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                        {[selectedContactInfo?.name, selectedCompanyName]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    ) : null}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       {(() => {
                         const info = intentBadgeInfo(selectedThread.latest_intent);
                         return (
-                          <Badge
-                            tone={info.tone}
-                            className={cn('rounded-[6px]', info.accentClass)}
-                          >
+                          <span className="studio-pill">
+                            <span
+                              className="studio-pill-dot"
+                              style={{ background: info.dot }}
+                              aria-hidden="true"
+                            />
                             {info.label}
-                          </Badge>
+                          </span>
                         );
                       })()}
-                      <Badge tone="neutral" className="rounded-[6px] font-mono">
+                      <span className="studio-pill font-mono text-[11px]">
                         {selectedThread.channel}
-                      </Badge>
-                      <Badge
-                        tone={selectedThread.status === 'handled' ? 'success' : 'neutral'}
-                        className={cn(
-                          'rounded-[6px] font-mono',
-                          selectedThread.status !== 'handled' &&
-                            'bg-accent text-accent-foreground',
-                        )}
-                      >
+                      </span>
+                      <span className="studio-pill font-mono text-[11px]">
+                        <span
+                          className="studio-pill-dot"
+                          style={{
+                            background:
+                              selectedThread.status === 'handled'
+                                ? 'var(--studio-green)'
+                                : 'var(--studio-blue)',
+                          }}
+                          aria-hidden="true"
+                        />
                         {selectedThread.status}
-                      </Badge>
+                      </span>
                     </div>
                   </div>
+
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
                     <Button size="sm" variant="secondary" onClick={openBookMeetingModal}>
                       <CalendarCheck2 aria-hidden="true" />
@@ -997,10 +1059,47 @@ export default function GtmInboxPage() {
                   </div>
                 </div>
 
-                {/* Messages */}
-                <div className="max-h-[240px] space-y-2.5 overflow-y-auto pr-1">
+                {/* Safety Quarantine Notice */}
+                {hasInjectionQuarantine ? (
+                  <div
+                    role="alert"
+                    className="mx-5 mt-3.5 space-y-1.5 rounded-[8px] border border-danger/35 bg-danger-soft/75 px-3.5 py-2.5 text-xs text-danger"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="inline-flex items-center gap-1.5 font-semibold">
+                        <ShieldAlert className="size-3.5 shrink-0" aria-hidden="true" />
+                        Safety Check Active
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        <Badge tone="danger" className="rounded-[5px] px-2 py-0.5 font-mono text-[10.5px]">
+                          Prompt Safety Isolation
+                        </Badge>
+                        <Badge tone="danger" className="rounded-[5px] px-2 py-0.5 font-mono text-[10.5px]">
+                          Rule: ELEPHANT-SAFE-001
+                        </Badge>
+                      </div>
+                    </div>
+                    <p className="leading-snug">
+                      Suspicious instructions in this reply were isolated so Elephant AI cannot act
+                      on them automatically. Review the message manually before replying.
+                    </p>
+                    {lastSecurityRules.length > 0 ? (
+                      <ul className="list-disc space-y-1 pl-5">
+                        {lastSecurityRules.map((rule, idx) => (
+                          <li key={`${rule.rule_id}-${idx}`}>
+                            <span className="font-mono font-semibold">{rule.rule_id}</span> (
+                            {rule.owasp_llm}): {rule.reason}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {/* Message Stream */}
+                <div className="min-h-[200px] flex-1 space-y-3 overflow-y-auto px-5 py-4">
                   {messageList.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No individual messages loaded.</p>
+                    <p className="text-xs text-muted-foreground">No individual messages loaded.</p>
                   ) : (
                     messageList.map((msg) => {
                       const msgIntent = intentBadgeInfo(msg.intent);
@@ -1010,21 +1109,23 @@ export default function GtmInboxPage() {
                         <article
                           key={msg.id}
                           className={cn(
-                            'rounded-2xl border p-3 text-sm',
+                            'rounded-[8px] border px-3.5 py-3 text-sm',
                             isInbound && msg.injection_detected
-                              ? 'border-danger/40 bg-danger-soft/40'
+                              ? 'border-danger/35 bg-danger-soft/35'
                               : isOutbound
-                                ? 'border-pousse/60 bg-pousse-soft/20 dark:bg-averse-mid/40'
-                                : 'border-border bg-background/60',
+                                ? 'ml-6 border-primary/25 bg-primary/[0.04]'
+                                : 'mr-6 border-border bg-surface-subtle/50',
                           )}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                            <span className="inline-flex items-center gap-1.5 font-semibold text-heading">
+                            <span className="inline-flex items-center gap-1.5 font-medium text-heading">
                               <span
-                                className={cn(
-                                  'inline-block size-1.5 shrink-0 rounded-full',
-                                  isOutbound ? 'bg-pousse' : 'bg-eclaircie',
-                                )}
+                                className="studio-pill-dot"
+                                style={{
+                                  background: isOutbound
+                                    ? 'var(--primary)'
+                                    : 'var(--studio-orange)',
+                                }}
                                 aria-hidden="true"
                               />
                               {msg.sender_address} ({msg.direction})
@@ -1034,34 +1135,36 @@ export default function GtmInboxPage() {
                                 <time
                                   dateTime={msg.occurred_at}
                                   title={msg.occurred_at}
-                                  className="font-mono text-[11px] text-muted-foreground"
+                                  className="font-mono text-[11px] tabular-nums text-muted-foreground"
                                 >
                                   {formatHumanTimestamp(msg.occurred_at)}
                                 </time>
                               ) : null}
                               {isInbound ? (
-                                <Badge
-                                  tone={msgIntent.tone}
-                                  className={cn('rounded-[6px]', msgIntent.accentClass)}
-                                >
+                                <span className="studio-pill">
+                                  <span
+                                    className="studio-pill-dot"
+                                    style={{ background: msgIntent.dot }}
+                                    aria-hidden="true"
+                                  />
                                   {msgIntent.label} ({Math.round(msg.confidence * 100)}%)
-                                </Badge>
+                                </span>
                               ) : (
-                                <Badge
-                                  tone="neutral"
-                                  className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
-                                >
+                                <span className="studio-pill font-mono text-[10.5px]">
                                   Outbound
-                                </Badge>
+                                </span>
                               )}
                               {isInbound && msg.injection_detected ? (
-                                <Badge tone="danger" className="rounded-[6px]">
+                                <Badge
+                                  tone="danger"
+                                  className="rounded-[5px] px-1.5 py-0.5 text-[10.5px]"
+                                >
                                   Safety Isolated
                                 </Badge>
                               ) : null}
                             </div>
                           </div>
-                          <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-relaxed text-foreground">
+                          <p className="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-foreground">
                             {msg.body_text}
                           </p>
                         </article>
@@ -1070,32 +1173,48 @@ export default function GtmInboxPage() {
                   )}
                 </div>
 
-                {/* Suggested Reply + Live Send Composer */}
-                <div className="space-y-2.5 rounded-2xl border border-primary/25 bg-accent/30 p-3.5">
+                {/* Suggested Reply + Send Composer */}
+                <div className="space-y-2.5 border-t border-border bg-surface-subtle/40 px-5 py-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
-                      <Sparkles className="size-3.5" aria-hidden="true" />
-                      Suggested Reply (Rain Playbook)
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-heading">
+                        <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+                        Suggested Reply (Rain Playbook)
+                      </p>
+                      {selectedThread.suggested_reply ? (
+                        <button
+                          type="button"
+                          onClick={handleApplyAiDraft}
+                          className="studio-pill hover:border-border-strong hover:text-heading"
+                        >
+                          Reset AI Draft
+                        </button>
+                      ) : null}
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
                       {suggestedSkills.map((sk) => {
                         const formatted = formatSuggestedPlaybookLabel(sk);
                         return (
-                          <Badge
+                          <span
                             key={sk}
-                            tone="neutral"
                             title={sk}
                             className={cn(
-                              'rounded-[6px] border border-averse/15 bg-pousse-soft text-averse dark:border-pousse/30 dark:bg-averse-mid dark:text-pousse',
-                              formatted.isHumanized ? 'font-sans font-semibold' : 'font-mono',
+                              'studio-pill',
+                              formatted.isHumanized ? 'font-sans' : 'font-mono text-[11px]',
                             )}
                           >
+                            <span
+                              className="studio-pill-dot"
+                              style={{ background: 'var(--primary)' }}
+                              aria-hidden="true"
+                            />
                             {formatted.label}
-                          </Badge>
+                          </span>
                         );
                       })}
                     </div>
                   </div>
+
                   <textarea
                     ref={replyTextareaRef}
                     aria-label="Suggested reply editor"
@@ -1103,15 +1222,16 @@ export default function GtmInboxPage() {
                     value={activeReplyText}
                     onChange={(e) => setReplyDraft(e.target.value)}
                     placeholder="Edit, copy, or send your reply..."
-                    className="w-full rounded-xl border border-input bg-card p-3 text-sm leading-relaxed text-foreground"
+                    className="w-full rounded-[8px] border border-border-strong bg-card p-3 text-[13px] leading-relaxed text-foreground focus:border-primary focus:outline-none"
                   />
+
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-1 flex-wrap items-center gap-2">
                       <Input
                         aria-label="Booking link to insert"
                         value={bookingUrl}
                         onChange={(e) => setBookingUrlOverride(e.target.value)}
-                        className="h-9 max-w-xs font-mono text-xs"
+                        className="h-8 max-w-xs rounded-[6px] font-mono text-xs"
                       />
                       <Button size="sm" variant="secondary" onClick={handleInsertBookingLink}>
                         <CalendarPlus aria-hidden="true" />
@@ -1143,17 +1263,19 @@ export default function GtmInboxPage() {
                     </div>
                   </div>
                 </div>
-              </section>
-            </>
-          ) : (
-            <EmptyState
-              icon={Inbox}
-              title="Select a conversation"
-              description="Review buyer intent, safety checks, and suggested replies tailored to this prospect."
-            />
-          )}
+              </>
+            ) : (
+              <div className="flex flex-1 items-center justify-center p-8">
+                <EmptyState
+                  icon={Inbox}
+                  title="Select a conversation"
+                  description="Review buyer intent, safety checks, and suggested replies tailored to this prospect."
+                />
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* Quick Booking Dialog */}
       <Dialog open={bookModalOpen} onOpenChange={setBookModalOpen}>
@@ -1173,7 +1295,7 @@ export default function GtmInboxPage() {
                 id="inbox-book-title"
                 value={bookTitle}
                 onChange={(e) => setBookTitle(e.target.value)}
-                className="h-10 text-sm"
+                className="h-9 rounded-[6px] text-sm"
               />
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -1183,7 +1305,7 @@ export default function GtmInboxPage() {
                   id="inbox-book-email"
                   value={bookAttendeeEmail}
                   onChange={(e) => setBookAttendeeEmail(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] text-sm"
                 />
               </div>
               <div>
@@ -1192,7 +1314,7 @@ export default function GtmInboxPage() {
                   id="inbox-book-name"
                   value={bookAttendeeName}
                   onChange={(e) => setBookAttendeeName(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] text-sm"
                 />
               </div>
             </div>
@@ -1203,7 +1325,7 @@ export default function GtmInboxPage() {
                   id="inbox-book-pool"
                   value={bookPoolId}
                   onChange={(e) => setBookPoolId(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-input bg-card px-3 text-xs"
+                  className="h-9 w-full rounded-[6px] border border-border-strong bg-card px-3 text-xs text-foreground"
                 >
                   {poolList.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -1219,7 +1341,7 @@ export default function GtmInboxPage() {
                   id="inbox-book-video"
                   value={bookVideoProvider}
                   onChange={(e) => setBookVideoProvider(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-input bg-card px-3 text-xs"
+                  className="h-9 w-full rounded-[6px] border border-border-strong bg-card px-3 text-xs text-foreground"
                 >
                   <option value="google_meet">Google Meet</option>
                   <option value="zoom">Zoom</option>
@@ -1235,7 +1357,7 @@ export default function GtmInboxPage() {
                   id="inbox-book-start"
                   value={bookStartAt}
                   onChange={(e) => setBookStartAt(e.target.value)}
-                  className="h-10 font-mono text-xs"
+                  className="h-9 rounded-[6px] font-mono text-xs"
                 />
               </div>
               <div>
@@ -1244,7 +1366,7 @@ export default function GtmInboxPage() {
                   id="inbox-book-end"
                   value={bookEndAt}
                   onChange={(e) => setBookEndAt(e.target.value)}
-                  className="h-10 font-mono text-xs"
+                  className="h-9 rounded-[6px] font-mono text-xs"
                 />
               </div>
             </div>
@@ -1283,7 +1405,7 @@ export default function GtmInboxPage() {
                   id="ingest-channel"
                   value={ingestChannel}
                   onChange={(e) => setIngestChannel(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-input bg-card px-3 text-sm"
+                  className="h-9 w-full rounded-[6px] border border-border-strong bg-card px-3 text-sm text-foreground"
                 >
                   <option value="email">Email</option>
                   <option value="linkedin">LinkedIn</option>
@@ -1295,7 +1417,7 @@ export default function GtmInboxPage() {
                   id="ingest-sender"
                   value={ingestSender}
                   onChange={(e) => setIngestSender(e.target.value)}
-                  className="h-10 text-sm"
+                  className="h-9 rounded-[6px] text-sm"
                 />
               </div>
             </div>
@@ -1305,7 +1427,7 @@ export default function GtmInboxPage() {
                 id="ingest-subject"
                 value={ingestSubject}
                 onChange={(e) => setIngestSubject(e.target.value)}
-                className="h-10 text-sm"
+                className="h-9 rounded-[6px] text-sm"
               />
             </div>
             <div>
@@ -1315,7 +1437,7 @@ export default function GtmInboxPage() {
                 rows={4}
                 value={ingestBody}
                 onChange={(e) => setIngestBody(e.target.value)}
-                className="w-full rounded-xl border border-input bg-background p-3 text-sm"
+                className="w-full rounded-[8px] border border-border-strong bg-card p-3 text-sm text-foreground focus:border-primary focus:outline-none"
               />
             </div>
           </div>

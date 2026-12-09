@@ -6,19 +6,27 @@ import {
   ArrowUpDown,
   Bookmark,
   BookmarkPlus,
+  Calendar,
   CalendarClock,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Circle,
   Clock,
   Columns2,
+  ExternalLink,
+  FileText,
   GanttChart,
   Kanban,
   Link2,
   List,
+  Maximize2,
+  Minimize2,
   Plus,
   Search,
   Table2,
+  Tag,
   Trash2,
   Users,
   X,
@@ -249,21 +257,54 @@ function formatDueDateBadge(
   return { label: `Due ${formatted}`, isOverdue: false, isToday: false };
 }
 
-function formatTimelineHeading(dateKey: string): string {
-  if (dateKey === 'Unscheduled') return 'Unscheduled';
-  const parsed = parseLocalIsoDate(dateKey);
-  if (!parsed) return dateKey;
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const diffDays = Math.round((parsed.getTime() - today.getTime()) / 86_400_000);
-  const label = parsed.toLocaleDateString('en-US', {
-    weekday: 'short',
+const GANTT_WINDOW_DAYS = 14;
+const GANTT_DAYS_BACK = 3;
+
+function addDaysLocal(base: Date, days: number): Date {
+  return new Date(base.getFullYear(), base.getMonth(), base.getDate() + days);
+}
+
+function toIsoDateKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function diffCalendarDays(target: Date, origin: Date): number {
+  const utcTarget = Date.UTC(target.getFullYear(), target.getMonth(), target.getDate());
+  const utcOrigin = Date.UTC(origin.getFullYear(), origin.getMonth(), origin.getDate());
+  return Math.round((utcTarget - utcOrigin) / 86_400_000);
+}
+
+function formatShortTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   });
-  if (diffDays === 0) return `Today · ${label}`;
-  if (diffDays === 1) return `Tomorrow · ${label}`;
-  return label;
+}
+
+function ganttBarClass(task: MacroTask, isOverdue: boolean): string {
+  if (task.status === 'done') {
+    return 'border-[var(--studio-green)]/45 bg-success-soft text-success-text hover:border-[var(--studio-green)]';
+  }
+  if (isOverdue) {
+    return 'border-danger/45 bg-danger-soft text-danger hover:border-danger';
+  }
+  if (task.scheduled_slot) {
+    return 'border-primary bg-primary text-primary-foreground shadow-xs hover:bg-primary-hover';
+  }
+  if (task.status === 'in_progress') {
+    return 'border-[var(--studio-amber)]/50 bg-warning-soft text-warning-text hover:border-[var(--studio-amber)]';
+  }
+  if (task.priority === 'urgent' || task.priority === 'high') {
+    return 'border-[var(--studio-orange)]/45 bg-eclaircie-soft/75 text-heading hover:border-[var(--studio-orange)] dark:bg-warning-soft/55 dark:text-warning-text';
+  }
+  return 'border-border-strong bg-surface-subtle text-heading hover:border-primary/60';
 }
 
 export default function MacroTasksPage() {
@@ -352,9 +393,41 @@ export default function MacroTasksPage() {
   const [slotTime, setSlotTime] = useState<string>('14:00');
   const [slotDuration, setSlotDuration] = useState<number>(45);
 
+  // Slide-Over Task Detail Drawer state
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [drawerExpanded, setDrawerExpanded] = useState(false);
+  const [drawerTitle, setDrawerTitle] = useState('');
+  const [drawerDescription, setDrawerDescription] = useState('');
+
+  // Horizontal Gantt window navigation offset (days relative to default -3..+10 window)
+  const [ganttOffsetDays, setGanttOffsetDays] = useState(0);
+
   const tasks = tasksQuery.data ?? [];
   const customSavedViews = savedViewsQuery.data ?? [];
   const viewerEmail = (me?.email ?? FOUNDERS[0].email).toLowerCase();
+
+  const selectedTask = useMemo(
+    () => (selectedTaskId ? (tasks.find((t) => t.id === selectedTaskId) ?? null) : null),
+    [selectedTaskId, tasks],
+  );
+
+  useEffect(() => {
+    if (!selectedTask) return;
+    setDrawerTitle(selectedTask.title);
+    setDrawerDescription(selectedTask.description ?? '');
+  }, [selectedTask?.id, selectedTask?.title, selectedTask?.description]);
+
+  useEffect(() => {
+    if (!selectedTask || timeBlockTask || saveViewOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setSelectedTaskId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedTask, timeBlockTask, saveViewOpen]);
 
   function applyBuiltinView(builtin: (typeof BUILTIN_TASK_VIEWS)[number]) {
     setActiveViewId(builtin.id);
@@ -557,20 +630,49 @@ export default function MacroTasksPage() {
     });
   }, [filteredTasks, tableSort]);
 
-  const timelineGroups = useMemo(() => {
-    const groups = new Map<string, MacroTask[]>();
-    for (const task of filteredTasks) {
-      const key =
-        task.scheduled_slot?.start_time.slice(0, 10) ?? task.due_date ?? 'Unscheduled';
-      const list = groups.get(key) ?? [];
-      list.push(task);
-      groups.set(key, list);
-    }
-    return [...groups.entries()].sort(([a], [b]) => {
-      if (a === 'Unscheduled') return 1;
-      if (b === 'Unscheduled') return -1;
-      return a.localeCompare(b);
+  const ganttWindow = useMemo(() => {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startDate = addDaysLocal(today, -GANTT_DAYS_BACK + ganttOffsetDays);
+    const days = Array.from({ length: GANTT_WINDOW_DAYS }, (_, idx) => {
+      const date = addDaysLocal(startDate, idx);
+      const iso = toIsoDateKey(date);
+      const dayOfWeek = date.getDay();
+      return {
+        date,
+        iso,
+        isToday: diffCalendarDays(date, today) === 0,
+        isWeekend: dayOfWeek === 0 || dayOfWeek === 6,
+        weekdayShort: date.toLocaleDateString('en-US', { weekday: 'short' }),
+        dayNumber: date.getDate(),
+        monthShort: date.toLocaleDateString('en-US', { month: 'short' }),
+      };
     });
+    const todayIdx = diffCalendarDays(today, startDate);
+    const firstDay = days[0]!;
+    const lastDay = days[days.length - 1]!;
+    const rangeLabel = `${firstDay.monthShort} ${firstDay.dayNumber} - ${lastDay.monthShort} ${lastDay.dayNumber}, ${lastDay.date.getFullYear()}`;
+    return { today, startDate, days, todayIdx, rangeLabel };
+  }, [ganttOffsetDays]);
+
+  const { ganttScheduledTasks, ganttUnscheduledTasks } = useMemo(() => {
+    const scheduled: { task: MacroTask; anchorIso: string; anchorDate: Date }[] = [];
+    const unscheduled: MacroTask[] = [];
+    for (const task of filteredTasks) {
+      const anchorIso = task.scheduled_slot?.start_time.slice(0, 10) ?? task.due_date;
+      const anchorDate = anchorIso ? parseLocalIsoDate(anchorIso) : null;
+      if (anchorIso && anchorDate) {
+        scheduled.push({ task, anchorIso, anchorDate });
+      } else {
+        unscheduled.push(task);
+      }
+    }
+    scheduled.sort((a, b) => {
+      const byDate = a.anchorIso.localeCompare(b.anchorIso);
+      if (byDate !== 0) return byDate;
+      return PRIORITY_RANK[a.task.priority] - PRIORITY_RANK[b.task.priority];
+    });
+    return { ganttScheduledTasks: scheduled, ganttUnscheduledTasks: unscheduled };
   }, [filteredTasks]);
 
   function toggleTableSort(field: TableSortField) {
@@ -638,6 +740,91 @@ export default function MacroTasksPage() {
     }
   }
 
+  async function handleChangeAssignee(task: MacroTask, email: string) {
+    const founder = FOUNDERS.find((f) => f.email === email);
+    const nextName = founder?.name ?? email.split('@')[0] ?? task.assignee_name;
+    try {
+      await updateTask.mutateAsync({
+        id: task.id,
+        input: { assignee_email: email, assignee_name: nextName },
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not update assignee',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  async function handleChangeDueDate(task: MacroTask, dueDate: string | null) {
+    try {
+      await updateTask.mutateAsync({
+        id: task.id,
+        input: { due_date: dueDate },
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not update due date',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  async function handleSaveDrawerTitle() {
+    if (!selectedTask) return;
+    const trimmed = drawerTitle.trim();
+    if (!trimmed) {
+      setDrawerTitle(selectedTask.title);
+      return;
+    }
+    if (trimmed === selectedTask.title) return;
+    try {
+      await updateTask.mutateAsync({
+        id: selectedTask.id,
+        input: { title: trimmed },
+      });
+    } catch (err) {
+      setDrawerTitle(selectedTask.title);
+      toast.error({
+        title: 'Could not rename task',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  async function handleSaveDrawerDescription() {
+    if (!selectedTask) return;
+    const current = selectedTask.description ?? '';
+    if (drawerDescription === current) return;
+    try {
+      await updateTask.mutateAsync({
+        id: selectedTask.id,
+        input: { description: drawerDescription },
+      });
+      toast.success({ title: 'Task notes saved' });
+    } catch (err) {
+      toast.error({
+        title: 'Could not save notes',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  async function handleDeleteTask(task: MacroTask) {
+    try {
+      await deleteTask.mutateAsync(task.id);
+      if (selectedTaskId === task.id) {
+        setSelectedTaskId(null);
+      }
+      toast.success({ title: 'Task deleted', description: task.title });
+    } catch (err) {
+      toast.error({
+        title: 'Could not delete task',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
   async function handleSaveTimeBlock(event: FormEvent) {
     event.preventDefault();
     if (!timeBlockTask) return;
@@ -683,15 +870,16 @@ export default function MacroTasksPage() {
   function renderTaskCard(task: MacroTask, compact = false) {
     const slotLabel = formatSlotLabel(task);
     const dueBadge = formatDueDateBadge(task.due_date, task.status);
-    const highlighted = highlightedTaskId === task.id;
+    const highlighted = highlightedTaskId === task.id || selectedTaskId === task.id;
     const colIdx = STATUS_COLUMNS.findIndex((c) => c.id === task.status);
     const prio = priorityMeta(task.priority);
 
     return (
       <article
         key={task.id}
+        onClick={() => setSelectedTaskId(task.id)}
         className={cn(
-          'grid gap-2 rounded-[8px] border bg-card p-3 shadow-card transition-colors',
+          'grid cursor-pointer gap-2 rounded-[8px] border bg-card p-3 shadow-card transition-colors',
           highlighted
             ? 'border-primary ring-2 ring-primary/25'
             : 'border-border hover:border-border-strong',
@@ -700,7 +888,10 @@ export default function MacroTasksPage() {
         <div className="flex items-start gap-2">
           <button
             type="button"
-            onClick={() => void handleMoveStatus(task, nextStatus(task.status))}
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleMoveStatus(task, nextStatus(task.status));
+            }}
             title="Cycle task status"
             aria-label={`Change status for ${task.title}`}
             className={cn(
@@ -722,14 +913,19 @@ export default function MacroTasksPage() {
           </button>
 
           <div className="min-w-0 flex-1 space-y-1">
-            <p
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedTaskId(task.id);
+              }}
               className={cn(
-                'text-[13px] font-medium leading-snug text-heading',
+                'block w-full text-left text-[13px] font-medium leading-snug text-heading transition-colors hover:text-primary',
                 task.status === 'done' && 'line-through opacity-60',
               )}
             >
               {task.title}
-            </p>
+            </button>
             {!compact && task.description ? (
               <p className="line-clamp-2 text-xs text-muted-foreground">{task.description}</p>
             ) : null}
@@ -737,7 +933,10 @@ export default function MacroTasksPage() {
 
           <button
             type="button"
-            onClick={() => deleteTask.mutate(task.id)}
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleDeleteTask(task);
+            }}
             aria-label={`Delete ${task.title}`}
             className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground opacity-60 transition-opacity hover:bg-danger-soft hover:text-danger hover:opacity-100"
           >
@@ -781,7 +980,10 @@ export default function MacroTasksPage() {
         </div>
 
         {/* Origin Source Link & Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-2">
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-2"
+        >
           <div className="flex flex-wrap items-center gap-1.5">
             {task.source_ref ? (
               <div className="studio-pill max-w-[190px]">
@@ -854,7 +1056,7 @@ export default function MacroTasksPage() {
   function renderHairlineTaskRow(task: MacroTask) {
     const slotLabel = formatSlotLabel(task);
     const dueBadge = formatDueDateBadge(task.due_date, task.status);
-    const highlighted = highlightedTaskId === task.id;
+    const highlighted = highlightedTaskId === task.id || selectedTaskId === task.id;
     const colIdx = STATUS_COLUMNS.findIndex((c) => c.id === task.status);
     const prio = priorityMeta(task.priority);
     const st = statusMeta(task.status);
@@ -862,15 +1064,19 @@ export default function MacroTasksPage() {
     return (
       <div
         key={task.id}
+        onClick={() => setSelectedTaskId(task.id)}
         className={cn(
-          'studio-row group min-h-[var(--row-h)] flex-wrap justify-between gap-x-3 gap-y-2 border-t border-divider px-3.5 py-2 first:border-t-0 sm:flex-nowrap',
+          'studio-row group min-h-[var(--row-h)] cursor-pointer flex-wrap justify-between gap-x-3 gap-y-2 border-t border-divider px-3.5 py-2 first:border-t-0 sm:flex-nowrap',
           highlighted && 'bg-primary/5 ring-1 ring-inset ring-primary/30',
         )}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <button
             type="button"
-            onClick={() => void handleMoveStatus(task, nextStatus(task.status))}
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleMoveStatus(task, nextStatus(task.status));
+            }}
             title="Cycle task status"
             aria-label={`Change status for ${task.title}`}
             className={cn(
@@ -893,14 +1099,19 @@ export default function MacroTasksPage() {
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <p
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedTaskId(task.id);
+                }}
                 className={cn(
-                  'truncate text-[13px] font-medium text-heading',
+                  'max-w-full truncate text-left text-[13px] font-medium text-heading transition-colors hover:text-primary',
                   task.status === 'done' && 'line-through opacity-60',
                 )}
               >
                 {task.title}
-              </p>
+              </button>
               {slotLabel ? (
                 <span className="studio-pill border-primary/25 bg-success-soft/60 text-success-text">
                   <CalendarClock className="size-3" aria-hidden="true" />
@@ -914,7 +1125,10 @@ export default function MacroTasksPage() {
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="flex shrink-0 flex-wrap items-center gap-2"
+        >
           {task.source_ref ? (
             <div className="studio-pill max-w-[160px]">
               <Link2 className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -1010,7 +1224,7 @@ export default function MacroTasksPage() {
             ) : null}
             <button
               type="button"
-              onClick={() => deleteTask.mutate(task.id)}
+              onClick={() => void handleDeleteTask(task)}
               aria-label={`Delete ${task.title}`}
               className="inline-flex size-6 items-center justify-center rounded-[6px] text-muted-foreground opacity-70 transition-opacity hover:bg-danger-soft hover:text-danger hover:opacity-100"
             >
@@ -1534,18 +1748,22 @@ export default function MacroTasksPage() {
                     const prio = priorityMeta(task.priority);
                     const dueBadge = formatDueDateBadge(task.due_date, task.status);
                     const slotLabel = formatSlotLabel(task);
-                    const highlighted = highlightedTaskId === task.id;
+                    const highlighted = highlightedTaskId === task.id || selectedTaskId === task.id;
 
                     return (
                       <tr
                         key={task.id}
-                        className={cn('group', highlighted && 'bg-primary/5')}
+                        onClick={() => setSelectedTaskId(task.id)}
+                        className={cn('group cursor-pointer', highlighted && 'bg-primary/5')}
                       >
                         <td className="sticky left-0 z-[1] max-w-[240px] border-r border-divider bg-card transition-colors group-hover:bg-surface-subtle">
                           <div className="flex items-center gap-2 py-1.5">
                             <button
                               type="button"
-                              onClick={() => void handleMoveStatus(task, nextStatus(task.status))}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleMoveStatus(task, nextStatus(task.status));
+                              }}
                               title="Cycle task status"
                               aria-label={`Change status for ${task.title}`}
                               className={cn(
@@ -1566,15 +1784,20 @@ export default function MacroTasksPage() {
                               )}
                             </button>
                             <div className="min-w-0 flex-1">
-                              <p
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedTaskId(task.id);
+                                }}
                                 title={task.title}
                                 className={cn(
-                                  'truncate text-[13px] font-medium text-heading',
+                                  'block max-w-full truncate text-left text-[13px] font-medium text-heading transition-colors hover:text-primary',
                                   task.status === 'done' && 'line-through opacity-60',
                                 )}
                               >
                                 {task.title}
-                              </p>
+                              </button>
                               {slotLabel ? (
                                 <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-success-text">
                                   <CalendarClock className="size-2.5" aria-hidden="true" />
@@ -1585,7 +1808,7 @@ export default function MacroTasksPage() {
                           </div>
                         </td>
 
-                        <td className="whitespace-nowrap">
+                        <td onClick={(e) => e.stopPropagation()} className="whitespace-nowrap">
                           <label className="studio-pill cursor-pointer pr-1">
                             <span className={cn('studio-pill-dot', st.dotClass)} aria-hidden="true" />
                             <select
@@ -1609,7 +1832,7 @@ export default function MacroTasksPage() {
                           </label>
                         </td>
 
-                        <td className="whitespace-nowrap">
+                        <td onClick={(e) => e.stopPropagation()} className="whitespace-nowrap">
                           <label className={cn('studio-pill cursor-pointer pr-1', prio.pillClass)}>
                             <span
                               className={cn('studio-pill-dot', prio.dotClass)}
@@ -1658,7 +1881,7 @@ export default function MacroTasksPage() {
                           </span>
                         </td>
 
-                        <td className="max-w-[155px]">
+                        <td onClick={(e) => e.stopPropagation()} className="max-w-[155px]">
                           {task.source_ref ? (
                             <div className="studio-pill max-w-full">
                               <Link2
@@ -1688,7 +1911,10 @@ export default function MacroTasksPage() {
                           )}
                         </td>
 
-                        <td className="whitespace-nowrap text-right">
+                        <td
+                          onClick={(e) => e.stopPropagation()}
+                          className="whitespace-nowrap text-right"
+                        >
                           <div className="inline-flex items-center justify-end gap-1">
                             <button
                               type="button"
@@ -1716,7 +1942,7 @@ export default function MacroTasksPage() {
                             ) : null}
                             <button
                               type="button"
-                              onClick={() => deleteTask.mutate(task.id)}
+                              onClick={() => void handleDeleteTask(task)}
                               aria-label={`Delete ${task.title}`}
                               className="inline-flex size-6 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-danger-soft hover:text-danger"
                             >
@@ -1758,27 +1984,840 @@ export default function MacroTasksPage() {
             })}
           </div>
         )
-      ) : timelineGroups.length === 0 ? (
+      ) : filteredTasks.length === 0 ? (
         <div className="studio-panel border-dashed p-10 text-center text-xs text-muted-foreground">
           No matching tasks found. Clear filters or search to view all tasks.
         </div>
       ) : (
         <div className="grid gap-3">
-          {timelineGroups.map(([dateKey, groupTasks]) => (
-            <section key={dateKey} className="studio-panel overflow-hidden">
-              <div className="flex h-9 items-center justify-between border-b border-border bg-surface-sunken px-3.5">
-                <h2 className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.08em] text-heading">
-                  {formatTimelineHeading(dateKey)}
-                </h2>
+          {/* Real 14-Day Horizontal Gantt Timeline */}
+          <section aria-label="Horizontal Gantt Timeline" className="studio-panel overflow-hidden">
+            {/* Gantt Header Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-sunken px-3.5 py-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-heading">
+                  <GanttChart className="size-3.5 text-primary" aria-hidden="true" />
+                  <span>14-Day Gantt Schedule</span>
+                </span>
                 <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                  {groupTasks.length} {groupTasks.length === 1 ? 'task' : 'tasks'}
+                  {ganttWindow.rangeLabel}
+                </span>
+                <span className="studio-pill font-mono text-[10.5px] tabular-nums">
+                  {ganttScheduledTasks.length} dated
                 </span>
               </div>
-              <div>{groupTasks.map((task) => renderHairlineTaskRow(task))}</div>
-            </section>
-          ))}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="hidden items-center gap-2.5 font-mono text-[10px] text-muted-foreground sm:flex">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="studio-pill-dot bg-primary" aria-hidden="true" />
+                    Time-blocked
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="studio-pill-dot bg-[var(--studio-amber)]" aria-hidden="true" />
+                    In Progress
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="studio-pill-dot bg-[var(--studio-green)]" aria-hidden="true" />
+                    Done
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="studio-pill-dot bg-[var(--studio-red)]" aria-hidden="true" />
+                    Overdue
+                  </span>
+                </div>
+
+                <div className="inline-flex items-center rounded-[6px] border border-border bg-card p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setGanttOffsetDays((d) => d - 7)}
+                    aria-label="Shift timeline back 7 days"
+                    className="inline-flex size-6 items-center justify-center rounded-[4px] text-muted-foreground hover:bg-surface-subtle hover:text-heading"
+                  >
+                    <ChevronLeft className="size-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGanttOffsetDays(0)}
+                    className={cn(
+                      'px-2 text-[11.5px] font-medium transition-colors',
+                      ganttOffsetDays === 0
+                        ? 'text-primary'
+                        : 'text-muted-foreground hover:text-heading',
+                    )}
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGanttOffsetDays((d) => d + 7)}
+                    aria-label="Shift timeline forward 7 days"
+                    className="inline-flex size-6 items-center justify-center rounded-[4px] text-muted-foreground hover:bg-surface-subtle hover:text-heading"
+                  >
+                    <ChevronRight className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {ganttScheduledTasks.length === 0 ? (
+              <div className="px-4 py-10 text-center text-xs text-muted-foreground">
+                No dated or time-blocked tasks yet. Assign a due date or schedule any task from the unscheduled tray below.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <div className="min-w-[1024px]">
+                  {/* Sticky Task Column + 14 Day Column Headers */}
+                  <div className="flex border-b border-border bg-surface-subtle">
+                    <div className="sticky left-0 z-20 flex w-[240px] shrink-0 items-center justify-between border-r border-border bg-surface-subtle px-3.5 py-2">
+                      <span className="font-mono text-[10.5px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                        Task
+                      </span>
+                      <span className="font-mono text-[10px] text-muted-foreground">Owner</span>
+                    </div>
+                    <div className="relative grid flex-1 grid-cols-14">
+                      {ganttWindow.days.map((day) => (
+                        <div
+                          key={day.iso}
+                          className={cn(
+                            'flex flex-col items-center justify-center border-l border-divider py-1.5 first:border-l-0',
+                            day.isToday
+                              ? 'bg-primary/[0.06]'
+                              : day.isWeekend
+                                ? 'bg-surface-sunken/80'
+                                : '',
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'font-mono text-[9.5px] uppercase tracking-wider',
+                              day.isToday
+                                ? 'font-semibold text-primary'
+                                : 'text-muted-foreground',
+                            )}
+                          >
+                            {day.isToday ? 'Today' : day.weekdayShort}
+                          </span>
+                          <span
+                            className={cn(
+                              'mt-0.5 inline-flex size-5 items-center justify-center rounded-full font-mono text-[11px] tabular-nums',
+                              day.isToday
+                                ? 'bg-primary font-semibold text-primary-foreground'
+                                : 'font-medium text-heading',
+                            )}
+                          >
+                            {day.dayNumber}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Gantt Task Rows with Today Vertical Indicator Line */}
+                  <div className="relative divide-y divide-divider">
+                    {ganttScheduledTasks.map(({ task, anchorDate }) => {
+                      const st = statusMeta(task.status);
+                      const highlighted =
+                        highlightedTaskId === task.id || selectedTaskId === task.id;
+                      const endIdx = diffCalendarDays(anchorDate, ganttWindow.startDate);
+                      const isOverdue =
+                        task.status !== 'done' &&
+                        diffCalendarDays(anchorDate, ganttWindow.today) < 0;
+
+                      let startIdx = endIdx;
+                      if (!task.scheduled_slot) {
+                        if (
+                          task.status === 'in_progress' &&
+                          ganttWindow.todayIdx >= 0 &&
+                          endIdx >= ganttWindow.todayIdx
+                        ) {
+                          startIdx = Math.max(
+                            endIdx - 3,
+                            Math.min(ganttWindow.todayIdx, endIdx),
+                          );
+                        } else {
+                          startIdx = endIdx - 1;
+                        }
+                      }
+
+                      const isBeforeWindow = endIdx < 0;
+                      const isAfterWindow = startIdx >= GANTT_WINDOW_DAYS;
+                      const visStart = Math.max(0, startIdx);
+                      const visEnd = Math.min(GANTT_WINDOW_DAYS - 1, endIdx);
+                      const leftPct = (visStart / GANTT_WINDOW_DAYS) * 100;
+                      const widthPct = ((visEnd - visStart + 1) / GANTT_WINDOW_DAYS) * 100;
+                      const clippedLeft = startIdx < 0;
+                      const clippedRight = endIdx >= GANTT_WINDOW_DAYS;
+                      const slotTimeLabel = task.scheduled_slot
+                        ? new Date(task.scheduled_slot.start_time).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : null;
+                      const shortAnchor = anchorDate.toLocaleDateString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                      });
+
+                      return (
+                        <div
+                          key={task.id}
+                          className={cn(
+                            'group flex min-h-[44px] items-stretch transition-colors hover:bg-surface-subtle/60',
+                            highlighted && 'bg-primary/[0.04]',
+                          )}
+                        >
+                          {/* Sticky Left Task Label Column (240px) */}
+                          <div
+                            onClick={() => setSelectedTaskId(task.id)}
+                            className={cn(
+                              'sticky left-0 z-10 flex w-[240px] shrink-0 cursor-pointer items-center gap-2 border-r border-border bg-card px-3 py-1.5 transition-colors group-hover:bg-surface-subtle',
+                              highlighted && 'bg-primary/[0.04]',
+                            )}
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleMoveStatus(task, nextStatus(task.status));
+                              }}
+                              title="Cycle task status"
+                              aria-label={`Change status for ${task.title}`}
+                              className={cn(
+                                'inline-flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors',
+                                task.status === 'done'
+                                  ? 'border-[var(--studio-green)] bg-[var(--studio-green)] text-white'
+                                  : task.status === 'in_progress'
+                                    ? 'border-[var(--studio-amber)] bg-warning-soft text-[var(--studio-amber)]'
+                                    : 'border-border-strong text-transparent hover:border-primary',
+                              )}
+                            >
+                              {task.status === 'done' ? (
+                                <Check className="size-2.5" aria-hidden="true" />
+                              ) : task.status === 'in_progress' ? (
+                                <Clock className="size-2.5" aria-hidden="true" />
+                              ) : (
+                                <Circle className="size-2.5" aria-hidden="true" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedTaskId(task.id);
+                              }}
+                              title={task.title}
+                              className={cn(
+                                'min-w-0 flex-1 truncate text-left text-[12.5px] font-medium text-heading transition-colors hover:text-primary',
+                                task.status === 'done' && 'line-through opacity-60',
+                              )}
+                            >
+                              {task.title}
+                            </button>
+                            <span
+                              title={task.assignee_name}
+                              className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border bg-surface-subtle font-mono text-[9px] font-semibold text-heading"
+                            >
+                              {initialsFor(task.assignee_name)}
+                            </span>
+                          </div>
+
+                          {/* 14-Day Grid Track */}
+                          <div className="relative flex-1">
+                            {/* Crisp vertical day grid lines */}
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 grid grid-cols-14"
+                            >
+                              {ganttWindow.days.map((day) => (
+                                <div
+                                  key={day.iso}
+                                  className={cn(
+                                    'border-l border-divider first:border-l-0',
+                                    day.isToday
+                                      ? 'bg-primary/[0.04]'
+                                      : day.isWeekend
+                                        ? 'bg-surface-sunken/55'
+                                        : '',
+                                  )}
+                                />
+                              ))}
+                            </div>
+
+                            {/* Highlighted Today vertical indicator line */}
+                            {ganttWindow.todayIdx >= 0 &&
+                            ganttWindow.todayIdx < GANTT_WINDOW_DAYS ? (
+                              <div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-y-0 z-[2] w-[1.5px]"
+                                style={{
+                                  left: `${((ganttWindow.todayIdx + 0.5) / GANTT_WINDOW_DAYS) * 100}%`,
+                                  backgroundColor: 'var(--primary)',
+                                  opacity: 0.55,
+                                }}
+                              />
+                            ) : null}
+
+                            {/* Colored Horizontal Bar or Off-Window Jump Pill */}
+                            <div className="relative z-[3] flex h-full items-center">
+                              {isBeforeWindow ? (
+                                <div className="ml-2 flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedTaskId(task.id)}
+                                    className={cn(
+                                      'inline-flex h-7 items-center gap-1.5 rounded-[5px] border px-2 text-[11px] font-medium transition-colors',
+                                      ganttBarClass(task, isOverdue),
+                                    )}
+                                  >
+                                    <ChevronLeft className="size-3 shrink-0" aria-hidden="true" />
+                                    <span className="font-mono text-[10.5px] tabular-nums">
+                                      {shortAnchor}
+                                    </span>
+                                    <span className="max-w-[140px] truncate">{task.title}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setGanttOffsetDays(
+                                        diffCalendarDays(anchorDate, ganttWindow.today) +
+                                          GANTT_DAYS_BACK -
+                                          4,
+                                      )
+                                    }
+                                    title={`Center timeline on ${shortAnchor}`}
+                                    className="rounded-[5px] border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:border-border-strong hover:text-heading"
+                                  >
+                                    Jump
+                                  </button>
+                                </div>
+                              ) : isAfterWindow ? (
+                                <div className="ml-auto mr-2 flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setGanttOffsetDays(
+                                        diffCalendarDays(anchorDate, ganttWindow.today) +
+                                          GANTT_DAYS_BACK -
+                                          8,
+                                      )
+                                    }
+                                    title={`Center timeline on ${shortAnchor}`}
+                                    className="rounded-[5px] border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:border-border-strong hover:text-heading"
+                                  >
+                                    Jump
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedTaskId(task.id)}
+                                    className={cn(
+                                      'inline-flex h-7 items-center gap-1.5 rounded-[5px] border px-2 text-[11px] font-medium transition-colors',
+                                      ganttBarClass(task, isOverdue),
+                                    )}
+                                  >
+                                    <span className="max-w-[140px] truncate">{task.title}</span>
+                                    <span className="font-mono text-[10.5px] tabular-nums">
+                                      {shortAnchor}
+                                    </span>
+                                    <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedTaskId(task.id)}
+                                  title={`${task.title} (${st.label}${slotTimeLabel ? ` · ${slotTimeLabel}` : ` · ${shortAnchor}`})`}
+                                  style={{
+                                    left: `calc(${leftPct}% + 3px)`,
+                                    width: `calc(${widthPct}% - 6px)`,
+                                  }}
+                                  className={cn(
+                                    'absolute flex h-7 items-center gap-1.5 overflow-hidden border px-2 text-left text-[11px] font-medium transition-colors',
+                                    clippedLeft ? 'rounded-l-none' : 'rounded-l-[5px]',
+                                    clippedRight ? 'rounded-r-none' : 'rounded-r-[5px]',
+                                    ganttBarClass(task, isOverdue),
+                                  )}
+                                >
+                                  {task.scheduled_slot ? (
+                                    <CalendarClock
+                                      className="size-3 shrink-0 opacity-90"
+                                      aria-hidden="true"
+                                    />
+                                  ) : (
+                                    <span
+                                      className={cn(
+                                        'studio-pill-dot shrink-0',
+                                        isOverdue ? 'bg-[var(--studio-red)]' : st.dotClass,
+                                      )}
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <span className="min-w-0 flex-1 truncate">
+                                    {slotTimeLabel ? `${slotTimeLabel} · ` : ''}
+                                    {task.title}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Unscheduled Tray Neatly Tucked Below */}
+          <section aria-label="Unscheduled tasks tray" className="studio-panel overflow-hidden">
+            <div className="flex h-9 items-center justify-between border-b border-border bg-surface-sunken px-3.5">
+              <div className="flex items-center gap-2">
+                <span className="studio-pill-dot bg-[var(--studio-gray)]" aria-hidden="true" />
+                <h2 className="text-[12.5px] font-semibold text-heading">Unscheduled Tray</h2>
+                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {ganttUnscheduledTasks.length}
+                </span>
+              </div>
+              <span className="font-mono text-[10.5px] text-muted-foreground">
+                Set a due date or time-block to place on Gantt
+              </span>
+            </div>
+            {ganttUnscheduledTasks.length === 0 ? (
+              <p className="px-3.5 py-4 text-xs text-muted-foreground">
+                Every visible task is dated on the timeline above.
+              </p>
+            ) : (
+              <div>{ganttUnscheduledTasks.map((task) => renderHairlineTaskRow(task))}</div>
+            )}
+          </section>
         </div>
       )}
+
+      {/* Gr8r Studio Slide-Over Task Detail Drawer (with expandable center modal mode) */}
+      {selectedTask ? (
+        <>
+          <div
+            aria-hidden="true"
+            onClick={() => setSelectedTaskId(null)}
+            className="fixed inset-0 z-40 bg-(--overlay) backdrop-blur-[1px]"
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Task details: ${selectedTask.title}`}
+            className={cn(
+              'flex flex-col overflow-hidden bg-card text-card-foreground shadow-pop',
+              drawerExpanded
+                ? 'fixed inset-x-4 top-1/2 z-50 mx-auto max-h-[88vh] w-full max-w-[820px] -translate-y-1/2 rounded-[10px] border border-border'
+                : 'fixed inset-y-0 right-0 z-50 w-full max-w-[540px] border-l border-border',
+            )}
+          >
+            {/* Drawer Header */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-side px-4 py-2.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="studio-pill">
+                  <span
+                    className={cn('studio-pill-dot', statusMeta(selectedTask.status).dotClass)}
+                    aria-hidden="true"
+                  />
+                  <span>{statusMeta(selectedTask.status).label}</span>
+                </span>
+                <span className="truncate font-mono text-[10.5px] text-muted-foreground">
+                  {selectedTask.id.slice(0, 12)}
+                </span>
+                {updateTask.isPending ? (
+                  <span className="font-mono text-[10px] text-primary">Saving...</span>
+                ) : null}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setDrawerExpanded((prev) => !prev)}
+                  title={drawerExpanded ? 'Dock as side drawer' : 'Expand to center modal'}
+                  aria-label={drawerExpanded ? 'Dock as side drawer' : 'Expand to center modal'}
+                  className="inline-flex size-7 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:text-heading"
+                >
+                  {drawerExpanded ? (
+                    <Minimize2 className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <Maximize2 className="size-3.5" aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTaskId(null)}
+                  title="Close (Esc)"
+                  aria-label="Close task detail drawer"
+                  className="inline-flex size-7 items-center justify-center rounded-[6px] border border-border bg-card text-muted-foreground transition-colors hover:border-border-strong hover:text-heading"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {/* Drawer Body */}
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+              {/* Inline Editable Title */}
+              <div className="space-y-1.5">
+                <label htmlFor="task-drawer-title" className="sr-only">
+                  Task title
+                </label>
+                <input
+                  id="task-drawer-title"
+                  type="text"
+                  value={drawerTitle}
+                  onChange={(e) => setDrawerTitle(e.target.value)}
+                  onBlur={() => void handleSaveDrawerTitle()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  placeholder="Task title"
+                  className={cn(
+                    'w-full rounded-[6px] border border-transparent bg-transparent px-1.5 py-1 font-display text-[19px] font-semibold leading-snug tracking-[-0.02em] text-heading transition-colors hover:border-border focus:border-primary focus:bg-surface-subtle/60 focus:outline-none',
+                    selectedTask.status === 'done' && 'line-through opacity-70',
+                  )}
+                />
+
+                {/* Quick Status Progression Bar */}
+                <div className="pt-1">
+                  <div
+                    role="group"
+                    aria-label="Quick status progression"
+                    className="grid grid-cols-3 gap-1 rounded-[8px] border border-border bg-surface-subtle p-1"
+                  >
+                    {STATUS_COLUMNS.map((col, idx) => {
+                      const active = selectedTask.status === col.id;
+                      const currentIdx = STATUS_COLUMNS.findIndex(
+                        (c) => c.id === selectedTask.status,
+                      );
+                      const passed = idx < currentIdx;
+                      const meta = statusMeta(col.id);
+                      return (
+                        <button
+                          key={col.id}
+                          type="button"
+                          onClick={() => void handleMoveStatus(selectedTask, col.id)}
+                          aria-pressed={active}
+                          className={cn(
+                            'flex h-7 items-center justify-center gap-1.5 rounded-[6px] px-2 text-xs font-medium transition-colors',
+                            active
+                              ? 'bg-card text-heading shadow-xs ring-1 ring-border'
+                              : passed
+                                ? 'text-heading/80 hover:bg-card/60'
+                                : 'text-muted-foreground hover:bg-card/60 hover:text-heading',
+                          )}
+                        >
+                          {passed || (active && col.id === 'done') ? (
+                            <Check
+                              className="size-3 text-[var(--studio-green)]"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <span
+                              className={cn('studio-pill-dot', meta.dotClass)}
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>{col.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Clean 2-Column Property Grid */}
+              <div className="rounded-[8px] border border-border bg-surface-sunken/70">
+                <div className="grid grid-cols-1 divide-y divide-divider sm:grid-cols-2 sm:divide-y-0">
+                  {/* Status Selector */}
+                  <div className="grid gap-1 border-b border-divider p-3 sm:border-r">
+                    <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                      Status
+                    </span>
+                    <select
+                      aria-label="Task status"
+                      value={selectedTask.status}
+                      onChange={(e) =>
+                        void handleMoveStatus(selectedTask, e.target.value as MacroTaskStatus)
+                      }
+                      className="h-8 w-full rounded-[6px] border border-border bg-card px-2.5 text-xs font-medium text-heading focus:border-primary focus:outline-none"
+                    >
+                      {STATUS_COLUMNS.map((col) => (
+                        <option key={col.id} value={col.id}>
+                          {col.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Priority Selector */}
+                  <div className="grid gap-1 border-b border-divider p-3">
+                    <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                      Priority
+                    </span>
+                    <select
+                      aria-label="Task priority"
+                      value={selectedTask.priority}
+                      onChange={(e) =>
+                        void handleChangePriority(
+                          selectedTask,
+                          e.target.value as MacroTaskPriority,
+                        )
+                      }
+                      className="h-8 w-full rounded-[6px] border border-border bg-card px-2.5 text-xs font-medium text-heading focus:border-primary focus:outline-none"
+                    >
+                      {PRIORITIES.map((p) => (
+                        <option key={p} value={p}>
+                          {priorityMeta(p).label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Assignee Founder Selector */}
+                  <div className="grid gap-1 border-b border-divider p-3 sm:border-r">
+                    <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                      Assignee
+                    </span>
+                    <select
+                      aria-label="Task assignee"
+                      value={selectedTask.assignee_email}
+                      onChange={(e) => void handleChangeAssignee(selectedTask, e.target.value)}
+                      className="h-8 w-full rounded-[6px] border border-border bg-card px-2.5 text-xs font-medium text-heading focus:border-primary focus:outline-none"
+                    >
+                      {!FOUNDERS.some((f) => f.email === selectedTask.assignee_email) ? (
+                        <option value={selectedTask.assignee_email}>
+                          {selectedTask.assignee_name}
+                        </option>
+                      ) : null}
+                      {FOUNDERS.map((f) => (
+                        <option key={f.email} value={f.email}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Due Date Picker */}
+                  <div className="grid gap-1 border-b border-divider p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                        Due Date
+                      </span>
+                      {selectedTask.due_date ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleChangeDueDate(selectedTask, null)}
+                          className="font-mono text-[10px] text-muted-foreground hover:text-heading"
+                        >
+                          Clear
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="relative flex items-center">
+                      <Calendar
+                        className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="date"
+                        aria-label="Task due date"
+                        value={selectedTask.due_date ?? ''}
+                        onChange={(e) =>
+                          void handleChangeDueDate(selectedTask, e.target.value || null)
+                        }
+                        className="h-8 w-full rounded-[6px] border border-border bg-card pl-8 pr-2.5 font-mono text-xs text-heading focus:border-primary focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Calendar Time-Block Summary + Quick Schedule */}
+                  <div className="grid gap-1.5 border-b border-divider p-3 sm:border-b-0 sm:border-r">
+                    <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                      Calendar Time-Block
+                    </span>
+                    {formatSlotLabel(selectedTask) ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="studio-pill border-primary/25 bg-success-soft/70 text-success-text">
+                          <CalendarClock className="size-3" aria-hidden="true" />
+                          <span className="font-mono text-[10.5px] tabular-nums">
+                            {formatSlotLabel(selectedTask)}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTimeBlockTask(selectedTask);
+                            setSlotDate(selectedTask.due_date || todayDateInput());
+                          }}
+                          className="inline-flex h-6 items-center rounded-[6px] border border-border bg-card px-2 text-[11px] font-medium text-foreground hover:bg-surface-subtle"
+                        >
+                          Reschedule
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleClearTimeBlock(selectedTask)}
+                          className="text-[11px] font-medium text-muted-foreground hover:text-heading"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs text-muted-foreground">Not scheduled</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTimeBlockTask(selectedTask);
+                            setSlotDate(selectedTask.due_date || todayDateInput());
+                          }}
+                          className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-border-strong bg-card px-2.5 text-[11.5px] font-medium text-heading hover:bg-surface-subtle"
+                        >
+                          <CalendarClock className="size-3 text-primary" aria-hidden="true" />
+                          <span>Schedule</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Linked Entity Pill + Split View Launch */}
+                  <div className="grid gap-1.5 p-3">
+                    <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                      Linked Entity
+                    </span>
+                    {selectedTask.source_ref ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link
+                          to={selectedTask.source_ref.href}
+                          className="studio-pill max-w-[180px] hover:border-border-strong"
+                        >
+                          <Link2
+                            className="size-3 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate text-heading">
+                            {selectedTask.source_ref.label}
+                          </span>
+                          <ExternalLink
+                            className="size-2.5 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            openSplit(normalizeSplitRoute(selectedTask.source_ref!.href));
+                            setSelectedTaskId(null);
+                          }}
+                          className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-border-strong bg-card px-2 text-[11px] font-medium text-heading hover:bg-surface-subtle"
+                        >
+                          <Columns2 className="size-3 text-primary" aria-hidden="true" />
+                          <span>Split View</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">No linked source</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Tags if present */}
+              {selectedTask.tags.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Tag className="size-3 text-muted-foreground" aria-hidden="true" />
+                  {selectedTask.tags.map((tag) => (
+                    <span key={tag} className="studio-pill font-mono text-[10.5px]">
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+
+              {/* Notes & Description */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="task-drawer-notes"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-heading"
+                  >
+                    <FileText className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                    <span>Notes &amp; Description</span>
+                  </label>
+                  {drawerDescription !== (selectedTask.description ?? '') ? (
+                    <button
+                      type="button"
+                      disabled={updateTask.isPending}
+                      onClick={() => void handleSaveDrawerDescription()}
+                      className="inline-flex h-6 items-center rounded-[6px] bg-primary px-2.5 text-[11px] font-medium text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
+                    >
+                      Save notes
+                    </button>
+                  ) : null}
+                </div>
+                <textarea
+                  id="task-drawer-notes"
+                  rows={6}
+                  value={drawerDescription}
+                  onChange={(e) => setDrawerDescription(e.target.value)}
+                  onBlur={() => void handleSaveDrawerDescription()}
+                  placeholder="Add context, call notes, acceptance criteria, or follow-up steps..."
+                  className="w-full resize-y rounded-[8px] border border-border bg-surface-subtle/60 p-3 text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-primary focus:bg-card focus:outline-none"
+                />
+              </div>
+
+              {/* Additional Entity Mentions if present */}
+              {selectedTask.mentions.length > 0 ? (
+                <div className="space-y-1.5">
+                  <p className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                    Referenced Entities
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedTask.mentions.map((mention) => (
+                      <div key={`${mention.kind}-${mention.id}`} className="studio-pill">
+                        <Link to={mention.href} className="font-medium text-heading hover:underline">
+                          @{mention.label}
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            openSplit(normalizeSplitRoute(mention.href));
+                            setSelectedTaskId(null);
+                          }}
+                          aria-label={`Open ${mention.label} in Split View`}
+                          className="ml-0.5 text-muted-foreground hover:text-heading"
+                        >
+                          <Columns2 className="size-2.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Drawer Footer */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-surface-side px-4 py-2.5">
+              <div className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
+                Updated {formatShortTimestamp(selectedTask.updated_at)}
+              </div>
+              <button
+                type="button"
+                disabled={deleteTask.isPending}
+                onClick={() => void handleDeleteTask(selectedTask)}
+                className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-danger/35 bg-danger-soft/60 px-2.5 text-xs font-medium text-danger transition-colors hover:bg-danger-soft disabled:opacity-50"
+              >
+                <Trash2 className="size-3" aria-hidden="true" />
+                <span>Delete task</span>
+              </button>
+            </div>
+          </aside>
+        </>
+      ) : null}
 
       {/* Time-block on Calendar Dialog */}
       <Dialog open={Boolean(timeBlockTask)} onOpenChange={(open) => !open && setTimeBlockTask(null)}>

@@ -2,7 +2,7 @@ import { sha256Hex } from '@vision/core';
 import type { AuditChainVerification, AuditLogRecord } from '@vision/gtm-contract';
 
 export const GENESIS_AUDIT_HASH = '0'.repeat(64);
-export const SEED_VERSION = 'v6';
+export const SEED_VERSION = 'v7';
 export const DEFAULT_ELEPHANT_ORIGIN = 'https://elephant.tony-walteur.workers.dev';
 
 export type GtmCollection =
@@ -41,6 +41,8 @@ export type GtmCollection =
   | 'agent_runs'
   | 'agent_traces'
   | 'agent_chat'
+  | 'council_runs'
+  | 'marketing_context'
   | 'memory_candidates'
   | 'approved_memories'
   | 'security_findings'
@@ -49,7 +51,9 @@ export type GtmCollection =
   | 'channels'
   | 'channel_messages'
   | 'workspace_docs'
+  | 'doc_comments'
   | 'workspace_tasks'
+  | 'saved_views'
   | 'sign_envelopes'
   | 'sign_events'
   | 'ai_profiles'
@@ -308,24 +312,25 @@ async function runInitialize(
   const recheck = schemaEnsured ? seeded : await getMeta(d1, tenantId, '_seeded');
   if (recheck === SEED_VERSION) return;
 
-  // Non-destructive one-time upgrade for existing v1/v2/v3/v4/v5 tenants
+  // Non-destructive one-time upgrade for existing v1/v2/v3/v4/v5/v6 tenants
   if (
     recheck === 'v1' ||
     recheck === 'v2' ||
     recheck === 'v3' ||
     recheck === 'v4' ||
-    recheck === 'v5'
+    recheck === 'v5' ||
+    recheck === 'v6'
   ) {
-    const acquired = await acquireExpiringLock(d1, tenantId, '_upgrade_v6_lock');
+    const acquired = await acquireExpiringLock(d1, tenantId, '_upgrade_v7_lock');
     if (!acquired) {
-      await waitForSeedCompletion(d1, tenantId, '_upgrade_v6_lock');
+      await waitForSeedCompletion(d1, tenantId, '_upgrade_v7_lock');
       return;
     }
     try {
       if (upgradeFn) await upgradeFn();
       await setMeta(d1, tenantId, '_seeded', SEED_VERSION);
     } finally {
-      await releaseLock(d1, tenantId, '_upgrade_v6_lock');
+      await releaseLock(d1, tenantId, '_upgrade_v7_lock');
     }
     return;
   }
@@ -346,7 +351,7 @@ async function runInitialize(
 }
 
 /**
- * Ensures embedded GTM tables exist and seeds the tenant once (`_seeded = 'v6'`).
+ * Ensures embedded GTM tables exist and seeds the tenant once (`_seeded = 'v7'`).
  * Runs entirely within the current request context with atomic SQLite locking so no Promise is shared across requests.
  */
 export async function ensureInitialized(

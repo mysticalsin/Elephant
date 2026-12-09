@@ -4,9 +4,11 @@ import { z } from 'zod';
 import type { AppDeps } from '../deps.js';
 import {
   getPublicStudioLandingBySlug,
+  getPublicStudioLandingReadOnlyBySlug,
   submitPublicStudioLandingLead,
 } from '../gtm-embedded/ai-gateway.js';
 import { isFeatureEnabled } from '../gtm-embedded/governance.js';
+import { renderLandingLlmsTxt } from '../gtm-embedded/landing-cro.js';
 import { seedTenantWorkspace, upgradeTenantWorkspaceV1ToV2 } from '../gtm-embedded/seed.js';
 import { ensureInitialized, extractD1Client } from '../gtm-embedded/store.js';
 import type { AppEnv } from '../types.js';
@@ -34,6 +36,7 @@ function validatePublicSlug(raw: string | undefined): string {
 /**
  * Public Studio Landing routes backed by ElephantStore SQLite:
  * - `GET /api/public/studio-landings/:slug`: returns a published `StudioLandingRecord` (404 for drafts/unknown/forbidden slugs) and increments view count.
+ * - `GET /api/public/studio-landings/:slug/llms.txt` and `GET /p/:slug/llms.txt`: renders citation-ready Markdown executive dossier (`text/markdown; charset=utf-8`).
  * - `POST /api/public/studio-landings/:slug/lead`: rate-limited public lead capture writing directly into Elephant CRM (`companies`, `contacts`, `deals`, `activities`).
  */
 export function publicStudioLandingRoutes(deps: AppDeps): Hono<AppEnv> {
@@ -58,6 +61,38 @@ export function publicStudioLandingRoutes(deps: AppDeps): Hono<AppEnv> {
     );
     return { d1, tenantId, nowMs };
   }
+
+  async function serveLlmsTxt(rawSlug: string | undefined, reqUrl: string): Promise<Response> {
+    if (deps.gtmV2Proxy?.embedded !== true) {
+      return new Response('GTM runtime is unconfigured.', {
+        status: 503,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+      });
+    }
+    const slug = validatePublicSlug(rawSlug);
+    const { d1, tenantId, nowMs } = await initEmbeddedStore();
+    const landing = await getPublicStudioLandingReadOnlyBySlug(d1, tenantId, slug, nowMs);
+    if (!landing) {
+      throw new AppError('not_found', 'Landing page not found');
+    }
+    const origin = new URL(reqUrl).origin;
+    const markdown = renderLandingLlmsTxt(landing, origin);
+    return new Response(markdown, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/markdown; charset=utf-8',
+        'Cache-Control': 'public, max-age=300',
+      },
+    });
+  }
+
+  app.get('/api/public/studio-landings/:slug/llms.txt', async (c) => {
+    return serveLlmsTxt(c.req.param('slug'), c.req.url);
+  });
+
+  app.get('/p/:slug/llms.txt', async (c) => {
+    return serveLlmsTxt(c.req.param('slug'), c.req.url);
+  });
 
   app.get('/api/public/studio-landings/:slug', async (c) => {
     c.header('Cache-Control', 'no-store');

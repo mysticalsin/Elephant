@@ -1367,7 +1367,7 @@ describe('Elephant GTM v2 Workspaces', () => {
       await screen.findByRole('heading', { level: 1, name: 'LinkedIn & Outreach' }),
     ).toBeInTheDocument();
     expect(
-      await screen.findByText(/GTM Core service is not connected yet\./i),
+      await screen.findByText(/Workspace backend is not connected yet\./i),
     ).toBeInTheDocument();
 
     view.unmount();

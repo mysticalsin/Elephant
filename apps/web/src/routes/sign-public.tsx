@@ -403,33 +403,43 @@ export function PublicSignPage() {
                   </div>
                 </div>
 
-                {activeCertificate ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => downloadCertificateHtml(activeCertificate)}
-                      className="inline-flex h-11 items-center gap-2 rounded-full bg-[#C7DF4E] px-5 text-xs font-bold text-[#16232A] shadow-sm transition-all hover:brightness-95"
-                    >
-                      <Download className="size-4" aria-hidden="true" />
-                      Download Certificate of Completion
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => downloadCertificateJson(activeCertificate)}
-                      className="inline-flex h-11 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/20"
-                    >
-                      JSON Proof
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => window.print()}
-                      className="inline-flex h-11 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/20"
-                    >
-                      <Printer className="size-4" aria-hidden="true" />
-                      Print
-                    </button>
-                  </div>
-                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={`/api/public/sign/${encodeURIComponent(token)}/sealed-pdf`}
+                    download
+                    className="inline-flex h-11 items-center gap-2 rounded-full bg-[#C7DF4E] px-5 text-xs font-bold text-[#16232A] no-underline shadow-sm transition-all hover:brightness-95"
+                  >
+                    <Download className="size-4" aria-hidden="true" />
+                    Download Sealed PDF
+                  </a>
+                  {activeCertificate ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => downloadCertificateHtml(activeCertificate)}
+                        className="inline-flex h-11 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/20"
+                      >
+                        <Download className="size-4" aria-hidden="true" />
+                        Certificate HTML
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => downloadCertificateJson(activeCertificate)}
+                        className="inline-flex h-11 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/20"
+                      >
+                        JSON Proof
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="inline-flex h-11 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/20"
+                      >
+                        <Printer className="size-4" aria-hidden="true" />
+                        Print
+                      </button>
+                    </>
+                  ) : null}
+                </div>
               </div>
             </div>
 

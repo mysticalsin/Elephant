@@ -8,16 +8,31 @@ import type {
   OutboxMessageRecord,
   SchedulingPoolRecord,
 } from '@vision/gtm-contract';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppDeps } from '../deps.js';
 import { isFeatureEnabled } from '../gtm-embedded/governance.js';
+import {
+  acquireSlotHold,
+  buildCalendarLinks,
+  buildIcsInvite,
+  checkSlotConflict,
+  computeBufferedAvailableSlots,
+  loadActiveSlotHolds,
+  loadPoolRules,
+  mintBookingManageToken,
+  releaseSlotHold,
+  selectWeightedRoundRobinHost,
+  verifyBookingManageToken,
+} from '../gtm-embedded/scheduling-engine.js';
 import { seedTenantWorkspace, upgradeTenantWorkspaceV1ToV2 } from '../gtm-embedded/seed.js';
 import {
   appendAudit,
   ensureInitialized,
   extractD1Client,
+  getRecord,
   listRecords,
+  listRecordsWithMeta,
   newPrefixedId,
   nowIso,
   putRecord,
@@ -48,16 +63,41 @@ const CONSUMER_EMAIL_DOMAINS = new Set([
   'protonmail.com',
 ]);
 
+const IsoTimestampField = z
+  .string()
+  .trim()
+  .refine((val) => Number.isFinite(Date.parse(val)), 'must be a valid ISO timestamp');
+
 const PublicBookingBody = z.object({
   attendee_name: z.string().trim().min(1, 'Name is required').max(160),
   attendee_email: z.string().trim().email('Valid email address is required').max(254),
-  start_at: z
-    .string()
-    .trim()
-    .refine((val) => Number.isFinite(Date.parse(val)), 'start_at must be a valid ISO timestamp'),
+  start_at: IsoTimestampField,
   timezone: z.string().trim().min(1).max(80).optional(),
   notes: z.string().trim().max(1000).optional(),
   video_provider: z.enum(VIDEO_PROVIDERS).optional(),
+  hold_token: z.string().trim().min(4).max(128).optional(),
+});
+
+const SlotHoldBody = z.object({
+  start_at: IsoTimestampField,
+  holder_token: z.string().trim().min(4).max(128).optional(),
+});
+
+const RescheduleBookingBody = z
+  .object({
+    manage_token: z.string().trim().min(16, 'Manage token is required').max(2048),
+    new_start_at: IsoTimestampField.optional(),
+    start_at: IsoTimestampField.optional(),
+    timezone: z.string().trim().min(1).max(80).optional(),
+    hold_token: z.string().trim().min(4).max(128).optional(),
+  })
+  .refine((data) => Boolean(data.new_start_at ?? data.start_at), {
+    message: 'new_start_at is required',
+  });
+
+const CancelBookingBody = z.object({
+  manage_token: z.string().trim().min(16, 'Manage token is required').max(2048),
+  reason: z.string().trim().max(500).optional(),
 });
 
 const KNOWN_PUBLIC_HOST_NAMES: Readonly<Record<string, string>> = {
@@ -98,174 +138,33 @@ function generateVideoConferenceUrl(provider: VideoProvider): string {
   return `https://meet.google.com/${p1}-${p2}-${p3}`;
 }
 
-function formatIcsUtc(isoString: string): string {
-  const d = new Date(isoString);
-  const yyyy = String(d.getUTCFullYear()).padStart(4, '0');
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const mi = String(d.getUTCMinutes()).padStart(2, '0');
-  const ss = String(d.getUTCSeconds()).padStart(2, '0');
-  return `${yyyy}${mm}${dd}T${hh}${mi}${ss}Z`;
-}
-
-function escapeIcsText(raw: string): string {
-  return raw
-    .replace(/\\/g, '\\\\')
-    .replace(/\r?\n/g, '\\n')
-    .replace(/;/g, '\\;')
-    .replace(/,/g, '\\,');
-}
-
-function buildIcsInvite(opts: {
-  uid: string;
-  dtStampIso: string;
-  startIso: string;
-  endIso: string;
-  summary: string;
-  description: string;
-  location: string;
-}): string {
+function buildPublicDetailsText(hostDisplayName: string, videoUrl: string, notes?: string): string {
   return [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Elephant//Rain Booking//EN',
-    'CALSCALE:GREGORIAN',
-    'METHOD:REQUEST',
-    'BEGIN:VEVENT',
-    `UID:${opts.uid}@elephant.gtm`,
-    `DTSTAMP:${formatIcsUtc(opts.dtStampIso)}`,
-    `DTSTART:${formatIcsUtc(opts.startIso)}`,
-    `DTEND:${formatIcsUtc(opts.endIso)}`,
-    `SUMMARY:${escapeIcsText(opts.summary)}`,
-    `DESCRIPTION:${escapeIcsText(opts.description)}`,
-    `LOCATION:${escapeIcsText(opts.location)}`,
-    'STATUS:CONFIRMED',
-    'END:VEVENT',
-    'END:VCALENDAR',
-    '',
-  ].join('\r\n');
+    `Hosted by ${hostDisplayName} via Elephant Founders Scheduling.`,
+    `Video link: ${videoUrl}`,
+    notes ? `Notes: ${notes}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
-function buildCalendarLinks(opts: {
-  title: string;
-  startIso: string;
-  endIso: string;
-  details: string;
-  location: string;
-}): { googleCalendarUrl: string; outlookCalendarUrl: string } {
-  const dates = `${formatIcsUtc(opts.startIso)}/${formatIcsUtc(opts.endIso)}`;
-  const googleCalendarUrl =
-    `https://calendar.google.com/calendar/render?action=TEMPLATE` +
-    `&text=${encodeURIComponent(opts.title)}` +
-    `&dates=${encodeURIComponent(dates)}` +
-    `&details=${encodeURIComponent(opts.details)}` +
-    `&location=${encodeURIComponent(opts.location)}`;
-
-  const outlookCalendarUrl =
-    `https://outlook.live.com/calendar/0/deeplink/compose?path=%2Fcalendar%2Faction%2Fcompose&rru=addevent` +
-    `&subject=${encodeURIComponent(opts.title)}` +
-    `&startdt=${encodeURIComponent(opts.startIso)}` +
-    `&enddt=${encodeURIComponent(opts.endIso)}` +
-    `&body=${encodeURIComponent(opts.details)}` +
-    `&location=${encodeURIComponent(opts.location)}`;
-
-  return { googleCalendarUrl, outlookCalendarUrl };
-}
-
-const PREFERRED_DAY_SLOT_MINUTES = [
-  9 * 60, // 09:00 UTC
-  10 * 60, // 10:00 UTC
-  11 * 60, // 11:00 UTC
-  13 * 60 + 30, // 13:30 UTC
-  14 * 60 + 30, // 14:30 UTC
-  15 * 60 + 30, // 15:30 UTC
-] as const;
-
-function computeNextAvailableSlots(
-  nowMs: number,
-  durationMinutes: number,
-  existingBookings: readonly BookingRecord[],
-  maxBusinessDays = 5,
-  slotsPerDay = 6,
-): Array<{ start_at: string; end_at: string }> {
-  const safeDuration = Math.max(15, Math.min(180, Math.round(durationMinutes || 30)));
-  const durationMs = safeDuration * 60_000;
-  const bookedIntervals = existingBookings
-    .filter((b) => b.status !== 'cancelled')
-    .map((b) => ({
-      start: Date.parse(b.start_time),
-      end: Date.parse(b.end_time),
-    }))
-    .filter((iv) => Number.isFinite(iv.start) && Number.isFinite(iv.end));
-
-  const nowDate = new Date(nowMs);
-  const startDayUtcMs = Date.UTC(
-    nowDate.getUTCFullYear(),
-    nowDate.getUTCMonth(),
-    nowDate.getUTCDate(),
-  );
-
-  // Check evenly spaced preferred times first, then backfill remaining 30-min slots inside 09:00-17:00 UTC.
-  const preferredSet = new Set<number>(PREFERRED_DAY_SLOT_MINUTES);
-  const fallbackMinutes: number[] = [];
-  for (let minute = 9 * 60; minute + safeDuration <= 17 * 60; minute += 30) {
-    if (!preferredSet.has(minute)) fallbackMinutes.push(minute);
-  }
-  const candidateMinutes = [
-    ...PREFERRED_DAY_SLOT_MINUTES.filter((m) => m + safeDuration <= 17 * 60),
-    ...fallbackMinutes,
-  ];
-
-  const slots: Array<{ start_at: string; end_at: string }> = [];
-  let matchedDays = 0;
-
-  for (let dayOffset = 0; dayOffset < 30 && matchedDays < maxBusinessDays; dayOffset += 1) {
-    const dayStartMs = startDayUtcMs + dayOffset * 24 * 60 * 60_000;
-    const dow = new Date(dayStartMs).getUTCDay();
-    if (dow === 0 || dow === 6) continue; // Weekdays only (Mon-Fri UTC)
-
-    const dayPicked: Array<{ startMs: number; endMs: number }> = [];
-    for (const minute of candidateMinutes) {
-      if (dayPicked.length >= slotsPerDay) break;
-      const slotStartMs = dayStartMs + minute * 60_000;
-      const slotEndMs = slotStartMs + durationMs;
-      if (slotStartMs <= nowMs) continue;
-
-      const overlapsBooked = bookedIntervals.some(
-        (iv) => iv.start < slotEndMs && slotStartMs < iv.end,
-      );
-      if (overlapsBooked) continue;
-
-      const overlapsPicked = dayPicked.some(
-        (iv) => iv.startMs < slotEndMs && slotStartMs < iv.endMs,
-      );
-      if (overlapsPicked) continue;
-
-      dayPicked.push({ startMs: slotStartMs, endMs: slotEndMs });
-    }
-
-    if (dayPicked.length > 0) {
-      dayPicked.sort((a, b) => a.startMs - b.startMs);
-      for (const picked of dayPicked) {
-        slots.push({
-          start_at: new Date(picked.startMs).toISOString(),
-          end_at: new Date(picked.endMs).toISOString(),
-        });
-      }
-      matchedDays += 1;
-    }
-  }
-  return slots;
+function buildPublicIcsUrl(slug: string, bookingId: string, manageToken: string): string {
+  return `/api/public/book/${encodeURIComponent(slug)}/bookings/${encodeURIComponent(bookingId)}/invite.ics?token=${encodeURIComponent(manageToken)}`;
 }
 
 /**
- * Public Elephant booking routes backed by ElephantStore SQLite:
- * - `GET /api/public/book/:slug`: returns public-safe pool details, host display names (zero PII),
- *   supported video providers, and up to 5 business days of weekday slots (6 evenly spaced per day, 09:00-17:00 UTC).
- * - `POST /api/public/book/:slug`: rate-limited booking creation with round-robin host rotation,
- *   video link synthesis, CRM contact/deal sync (`meeting_booked`), audit entry, RFC 5545 `.ics`,
- *   and Google/Outlook calendar URLs.
+ * Public Elephant booking routes backed by ElephantStore SQLite + Booking Engine v2:
+ * - `GET /api/public/book/:slug`: public-safe pool details, host display names (zero PII),
+ *   supported video providers, and buffered multi-day weekday UTC slots.
+ * - `POST /api/public/book/:slug/hold`: acquires a 5-minute temporary slot reservation lock.
+ * - `POST /api/public/book/:slug` & `POST /api/public/book/:slug/bookings`: rate-limited booking creation
+ *   with IntervalTree conflict/buffer checks, weighted calibrated round-robin host assignment,
+ *   video link synthesis, CRM contact/deal sync (`meeting_booked`), audit entry, Web Crypto HMAC
+ *   `manage_token`, RFC 5545 `.ics` + `ics_url`, and Google/Outlook `calendar_links`.
+ * - `GET /api/public/book/:slug/bookings/:id/invite.ics`: downloads the RFC 5545 `.ics` calendar invite.
+ * - `POST /api/public/book/:slug/bookings/:id/reschedule`: self-serve reschedule verified by `manage_token`
+ *   with a minimum 2-hour reschedule notice guard.
+ * - `POST /api/public/book/:slug/bookings/:id/cancel`: self-serve cancellation verified by `manage_token`.
  */
 export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -292,6 +191,10 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
     return { d1, tenantId, nowMs, nowStr };
   }
 
+  function bookingSigningSecret(): string {
+    return deps.config.secrets.shareLinkKey;
+  }
+
   app.get('/api/public/book/:slug', async (c) => {
     c.header('Cache-Control', 'no-store');
     if (deps.gtmV2Proxy?.embedded !== true) {
@@ -310,12 +213,27 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
     const pool = pools.find((p) => p.slug.trim().toLowerCase() === slug);
     if (!pool) throw new AppError('not_found', 'Booking page not found');
 
+    const [rules, activeHolds] = await Promise.all([
+      loadPoolRules(d1, tenantId, pool.id),
+      loadActiveSlotHolds(d1, tenantId, pool.id, nowMs),
+    ]);
+
     const members = Array.isArray(pool.member_user_ids_json)
       ? (pool.member_user_ids_json as unknown[]).filter((m): m is string => typeof m === 'string')
       : [];
     const poolBookings = bookings.filter((b) => b.pool_id === pool.id);
     const durationMinutes = pool.duration_minutes > 0 ? pool.duration_minutes : 30;
-    const slots = computeNextAvailableSlots(nowMs, durationMinutes, poolBookings, 5, 6);
+    const ignoreHoldToken = c.req.query('hold_token')?.trim() || undefined;
+    const slots = computeBufferedAvailableSlots({
+      nowMs,
+      durationMinutes,
+      bookings: poolBookings,
+      holds: activeHolds,
+      rules,
+      maxBusinessDays: 5,
+      slotsPerDay: 6,
+      ignoreHoldToken,
+    });
 
     return c.json({
       slug: pool.slug,
@@ -327,11 +245,90 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
         return { display_name: displayName, name: displayName };
       }),
       video_providers: [...VIDEO_PROVIDERS],
+      rules: {
+        buffer_before_min: rules.buffer_before_min,
+        buffer_after_min: rules.buffer_after_min,
+        min_notice_min: rules.min_notice_min,
+        daily_booking_cap: rules.daily_booking_cap,
+        hold_ttl_seconds: Math.round(rules.hold_ttl_ms / 1000),
+      },
       slots,
     });
   });
 
-  app.post('/api/public/book/:slug', async (c) => {
+  app.post('/api/public/book/:slug/hold', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    await enforceOtpVerifyLimit(deps.rateLimiter, {
+      scope: 'viewer',
+      ip: c.req.header('CF-Connecting-IP'),
+    });
+
+    if (deps.gtmV2Proxy?.embedded !== true) {
+      return c.json({ error: 'gtm_core_unconfigured' }, 503);
+    }
+
+    const { d1, tenantId, nowMs } = await initEmbeddedStore();
+    if (!(await isFeatureEnabled(d1, tenantId, 'public_booking'))) {
+      return c.json(
+        {
+          code: 'feature_disabled',
+          error: 'Public booking is temporarily disabled by an administrator.',
+        },
+        503,
+      );
+    }
+
+    const body = await parseJson(c, SlotHoldBody);
+    const slug = (c.req.param('slug') ?? '').trim().toLowerCase();
+    const [pools, bookings] = await Promise.all([
+      listRecords<SchedulingPoolRecord>(d1, tenantId, 'scheduling_pools'),
+      listRecords<BookingRecord>(d1, tenantId, 'bookings'),
+    ]);
+
+    const pool = pools.find((p) => p.slug.trim().toLowerCase() === slug);
+    if (!pool) throw new AppError('not_found', 'Booking page not found');
+
+    const rules = await loadPoolRules(d1, tenantId, pool.id);
+    const durationMinutes = pool.duration_minutes > 0 ? pool.duration_minutes : 30;
+    const startMs = Date.parse(body.start_at);
+    if (!Number.isFinite(startMs)) {
+      throw new AppError('validation', 'start_at must be a valid upcoming ISO timestamp');
+    }
+    const endMs = startMs + durationMinutes * 60_000;
+
+    const holdRes = await acquireSlotHold({
+      d1,
+      tenantId,
+      pool,
+      startMs,
+      endMs,
+      nowMs,
+      bookings,
+      rules,
+      holderToken: body.holder_token,
+    });
+
+    if (!holdRes.ok) {
+      if (holdRes.status === 'min_notice') {
+        throw new AppError('validation', holdRes.reason);
+      }
+      throw new AppError('conflict', holdRes.reason);
+    }
+
+    return c.json(
+      {
+        hold_id: holdRes.hold.id,
+        hold_token: holdRes.hold.holder_token,
+        start_at: holdRes.hold.start_at,
+        end_at: holdRes.hold.end_at,
+        expires_at: holdRes.hold.expires_at,
+        expires_in_seconds: holdRes.expires_in_seconds,
+      },
+      201,
+    );
+  });
+
+  async function handleCreateBooking(c: Context<AppEnv>): Promise<Response> {
     c.header('Cache-Control', 'no-store');
     await enforceOtpVerifyLimit(deps.rateLimiter, {
       scope: 'viewer',
@@ -356,9 +353,9 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
     const body = await parseJson(c, PublicBookingBody);
 
     const slug = (c.req.param('slug') ?? '').trim().toLowerCase();
-    const [pools, bookings, contacts, companies, deals, outbox] = await Promise.all([
+    const [pools, bookingRows, contacts, companies, deals, outbox] = await Promise.all([
       listRecords<SchedulingPoolRecord>(d1, tenantId, 'scheduling_pools'),
-      listRecords<BookingRecord>(d1, tenantId, 'bookings'),
+      listRecordsWithMeta<BookingRecord>(d1, tenantId, 'bookings'),
       listRecords<ContactRecord>(d1, tenantId, 'contacts'),
       listRecords<CompanyRecord>(d1, tenantId, 'companies'),
       listRecords<DealRecord>(d1, tenantId, 'deals'),
@@ -367,6 +364,11 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
 
     const pool = pools.find((p) => p.slug.trim().toLowerCase() === slug);
     if (!pool) throw new AppError('not_found', 'Booking page not found');
+
+    const [rules, activeHolds] = await Promise.all([
+      loadPoolRules(d1, tenantId, pool.id),
+      loadActiveSlotHolds(d1, tenantId, pool.id, nowMs),
+    ]);
 
     const durationMinutes = pool.duration_minutes > 0 ? pool.duration_minutes : 30;
     const startMs = Date.parse(body.start_at);
@@ -377,32 +379,58 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
     const startIso = new Date(startMs).toISOString();
     const endIso = new Date(endMs).toISOString();
 
-    // Prevent double booking an already reserved slot in this pool
-    const slotConflict = bookings.some((b) => {
-      if (b.pool_id !== pool.id || b.status === 'cancelled') return false;
-      const bStart = Date.parse(b.start_time);
-      const bEnd = Date.parse(b.end_time);
-      return Number.isFinite(bStart) && Number.isFinite(bEnd) && bStart < endMs && startMs < bEnd;
+    const allBookings = bookingRows.map((row) => row.data);
+    const poolBookings = allBookings.filter((b) => b.pool_id === pool.id);
+    const conflict = checkSlotConflict({
+      startMs,
+      endMs,
+      nowMs,
+      bookings: poolBookings,
+      holds: activeHolds,
+      rules,
+      ignoreHoldToken: body.hold_token,
     });
-    if (slotConflict) {
-      throw new AppError('conflict', 'Selected time slot is already booked. Please choose another.');
+    if (!conflict.available) {
+      if (conflict.status === 'min_notice') {
+        throw new AppError('validation', conflict.reason);
+      }
+      throw new AppError(
+        'conflict',
+        conflict.status === 'booked'
+          ? 'Selected time slot is already booked. Please choose another.'
+          : conflict.reason,
+      );
     }
 
-    // Round-robin host selection and durable cursor rotation
+    // Weighted & calibrated 7-day round-robin host selection (non-sample live bookings determine balance)
     const members = Array.isArray(pool.member_user_ids_json)
       ? (pool.member_user_ids_json as unknown[]).filter((m): m is string => typeof m === 'string')
       : [];
+    const livePoolBookings = bookingRows
+      .filter((row) => !row.isSample && row.data.pool_id === pool.id)
+      .map((row) => row.data);
+
     let hostUserId = 'founders@elephant-gtm.io';
     if (members.length > 0) {
-      const assignedIdx = pool.round_robin_cursor % members.length;
-      hostUserId = members[assignedIdx]!;
-      const nextCursor = (assignedIdx + 1) % members.length;
+      const selected = selectWeightedRoundRobinHost({
+        hosts: members.map((userId) => ({ user_id: userId, weight: 100 })),
+        bookings: livePoolBookings,
+        nowMs,
+        slotStartMs: startMs,
+        slotEndMs: endMs,
+        fallbackCursor: pool.round_robin_cursor,
+        windowDays: 7,
+      });
+      if (!selected) {
+        throw new AppError('conflict', 'All hosts in this pool are currently out of office.');
+      }
+      hostUserId = selected.hostUserId;
       await putRecord(
         d1,
         tenantId,
         'scheduling_pools',
         pool.id,
-        { ...pool, round_robin_cursor: nextCursor },
+        { ...pool, round_robin_cursor: selected.nextCursor },
         { isSample: false, createdAt: pool.created_at, updatedAt: nowStr },
       );
     }
@@ -543,6 +571,16 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
       createdAt: nowStr,
     });
 
+    if (body.hold_token) {
+      await releaseSlotHold({
+        d1,
+        tenantId,
+        poolId: pool.id,
+        holderToken: body.hold_token,
+        nowMs,
+      });
+    }
+
     const actId = newPrefixedId('act');
     await putRecord<ActivityRecord>(
       d1,
@@ -557,7 +595,7 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
         deal_id: linkedDealId,
         actor_id: hostUserId,
         kind: 'meeting_booked',
-        channel: 'cal_diy',
+        channel: 'scheduling',
         summary: `Public booking confirmed: "${title}" (${videoProvider}) with ${attendeeName}.`,
         metadata_json: {
           booking_id: bookingId,
@@ -589,13 +627,15 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
     });
 
     const hostDisplayName = formatPublicHostDisplayName(hostUserId);
-    const details = [
-      `Hosted by ${hostDisplayName} via Elephant Founders Scheduling.`,
-      `Video link: ${videoUrl}`,
-      notes ? `Notes: ${notes}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
+    const details = buildPublicDetailsText(hostDisplayName, videoUrl, notes);
+    const manageToken = await mintBookingManageToken({
+      bookingId,
+      poolSlug: pool.slug,
+      attendeeEmail,
+      nowMs,
+      signingSecret: bookingSigningSecret(),
+    });
+    const icsUrl = buildPublicIcsUrl(pool.slug, bookingId, manageToken);
 
     const ics = buildIcsInvite({
       uid: bookingId,
@@ -606,7 +646,7 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
       description: details,
       location: videoUrl,
     });
-    const { googleCalendarUrl, outlookCalendarUrl } = buildCalendarLinks({
+    const calendarLinks = buildCalendarLinks({
       title,
       startIso,
       endIso,
@@ -636,12 +676,402 @@ export function publicBookingRoutes(deps: AppDeps): Hono<AppEnv> {
           created_at: bookingRecord.created_at,
           updated_at: bookingRecord.updated_at,
         },
+        manage_token: manageToken,
+        ics_url: icsUrl,
         ics,
-        google_calendar_url: googleCalendarUrl,
-        outlook_calendar_url: outlookCalendarUrl,
+        calendar_links: {
+          google: calendarLinks.google,
+          outlook: calendarLinks.outlook,
+        },
+        google_calendar_url: calendarLinks.googleCalendarUrl,
+        outlook_calendar_url: calendarLinks.outlookCalendarUrl,
       },
       201,
     );
+  }
+
+  app.post('/api/public/book/:slug', handleCreateBooking);
+  app.post('/api/public/book/:slug/bookings', handleCreateBooking);
+
+  app.get('/api/public/book/:slug/bookings/:id/invite.ics', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    if (deps.gtmV2Proxy?.embedded !== true) {
+      return c.json({ error: 'gtm_core_unconfigured' }, 503);
+    }
+
+    const { d1, tenantId, nowMs, nowStr } = await initEmbeddedStore();
+    const slug = (c.req.param('slug') ?? '').trim().toLowerCase();
+    const bookingId = (c.req.param('id') ?? '').trim();
+    if (!slug || !bookingId) throw new AppError('not_found', 'Booking invite not found');
+
+    const [pools, booking] = await Promise.all([
+      listRecords<SchedulingPoolRecord>(d1, tenantId, 'scheduling_pools'),
+      getRecord<BookingRecord>(d1, tenantId, 'bookings', bookingId),
+    ]);
+
+    const pool = pools.find((p) => p.slug.trim().toLowerCase() === slug);
+    if (!pool || !booking || booking.pool_id !== pool.id) {
+      throw new AppError('not_found', 'Booking invite not found');
+    }
+
+    const suppliedToken =
+      c.req.query('token')?.trim() || c.req.header('X-Booking-Manage-Token')?.trim() || '';
+    if (suppliedToken) {
+      const verified = await verifyBookingManageToken({
+        token: suppliedToken,
+        signingSecret: bookingSigningSecret(),
+        nowMs,
+        expectedBookingId: booking.id,
+        expectedPoolSlug: pool.slug,
+      });
+      if (!verified.valid) {
+        throw new AppError('unauthenticated', verified.reason);
+      }
+    }
+
+    const hostDisplayName = formatPublicHostDisplayName(booking.host_user_id);
+    const details = buildPublicDetailsText(hostDisplayName, booking.video_url);
+    const isCancelled = booking.status === 'cancelled';
+    const ics = buildIcsInvite({
+      uid: booking.id,
+      dtStampIso: nowStr,
+      startIso: booking.start_time,
+      endIso: booking.end_time,
+      summary: booking.title,
+      description: details,
+      location: booking.video_url,
+      method: isCancelled ? 'CANCEL' : 'REQUEST',
+      status: isCancelled ? 'CANCELLED' : 'CONFIRMED',
+      sequence: booking.updated_at !== booking.created_at ? 1 : 0,
+    });
+
+    const safeSlug = pool.slug.replace(/[^a-z0-9_-]/gi, '-') || 'elephant-meeting';
+    return new Response(ics, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/calendar; charset=utf-8',
+        'Content-Disposition': `attachment; filename="elephant-${safeSlug}.ics"`,
+        'Cache-Control': 'no-store',
+      },
+    });
+  });
+
+  app.post('/api/public/book/:slug/bookings/:id/reschedule', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    await enforceOtpVerifyLimit(deps.rateLimiter, {
+      scope: 'viewer',
+      ip: c.req.header('CF-Connecting-IP'),
+    });
+
+    if (deps.gtmV2Proxy?.embedded !== true) {
+      return c.json({ error: 'gtm_core_unconfigured' }, 503);
+    }
+
+    const { d1, tenantId, nowMs, nowStr } = await initEmbeddedStore();
+    const body = await parseJson(c, RescheduleBookingBody);
+    const slug = (c.req.param('slug') ?? '').trim().toLowerCase();
+    const bookingId = (c.req.param('id') ?? '').trim();
+
+    const [pools, booking, bookings] = await Promise.all([
+      listRecords<SchedulingPoolRecord>(d1, tenantId, 'scheduling_pools'),
+      getRecord<BookingRecord>(d1, tenantId, 'bookings', bookingId),
+      listRecords<BookingRecord>(d1, tenantId, 'bookings'),
+    ]);
+
+    const pool = pools.find((p) => p.slug.trim().toLowerCase() === slug);
+    if (!pool || !booking || booking.pool_id !== pool.id) {
+      throw new AppError('not_found', 'Booking not found');
+    }
+
+    const verified = await verifyBookingManageToken({
+      token: body.manage_token,
+      signingSecret: bookingSigningSecret(),
+      nowMs,
+      expectedBookingId: booking.id,
+      expectedPoolSlug: pool.slug,
+    });
+    if (!verified.valid) {
+      throw new AppError('unauthenticated', verified.reason);
+    }
+
+    if (booking.status === 'cancelled') {
+      throw new AppError('conflict', 'Cancelled bookings cannot be rescheduled.');
+    }
+
+    const [rules, activeHolds] = await Promise.all([
+      loadPoolRules(d1, tenantId, pool.id),
+      loadActiveSlotHolds(d1, tenantId, pool.id, nowMs),
+    ]);
+
+    // Minimum 2-hour reschedule notice guard on the existing booking start time
+    const existingStartMs = Date.parse(booking.start_time);
+    const rescheduleGuardMs = rules.reschedule_min_notice_min * 60_000;
+    if (Number.isFinite(existingStartMs) && existingStartMs - nowMs < rescheduleGuardMs) {
+      throw new AppError(
+        'validation',
+        `Bookings cannot be rescheduled within ${Math.round(rules.reschedule_min_notice_min / 60)} hours of the scheduled start time.`,
+      );
+    }
+
+    const requestedStart = body.new_start_at ?? body.start_at ?? '';
+    const newStartMs = Date.parse(requestedStart);
+    if (!Number.isFinite(newStartMs)) {
+      throw new AppError('validation', 'new_start_at must be a valid upcoming ISO timestamp');
+    }
+
+    const durationMinutes = pool.duration_minutes > 0 ? pool.duration_minutes : 30;
+    const newEndMs = newStartMs + durationMinutes * 60_000;
+    const newStartIso = new Date(newStartMs).toISOString();
+    const newEndIso = new Date(newEndMs).toISOString();
+
+    const poolBookings = bookings.filter((b) => b.pool_id === pool.id);
+    const conflict = checkSlotConflict({
+      startMs: newStartMs,
+      endMs: newEndMs,
+      nowMs,
+      bookings: poolBookings,
+      holds: activeHolds,
+      rules,
+      ignoreBookingId: booking.id,
+      ignoreHoldToken: body.hold_token,
+    });
+    if (!conflict.available) {
+      if (conflict.status === 'min_notice') {
+        throw new AppError('validation', conflict.reason);
+      }
+      throw new AppError('conflict', conflict.reason);
+    }
+
+    const previousStart = booking.start_time;
+    const updatedBooking: BookingRecord = {
+      ...booking,
+      start_time: newStartIso,
+      end_time: newEndIso,
+      status: 'confirmed',
+      updated_at: nowStr,
+    };
+
+    await putRecord(d1, tenantId, 'bookings', booking.id, updatedBooking, {
+      isSample: false,
+      createdAt: booking.created_at,
+      updatedAt: nowStr,
+    });
+
+    if (body.hold_token) {
+      await releaseSlotHold({
+        d1,
+        tenantId,
+        poolId: pool.id,
+        holderToken: body.hold_token,
+        nowMs,
+      });
+    }
+
+    const actId = newPrefixedId('act');
+    await putRecord<ActivityRecord>(
+      d1,
+      tenantId,
+      'activities',
+      actId,
+      {
+        id: actId,
+        tenant_id: tenantId,
+        company_id: booking.company_id ?? null,
+        contact_id: booking.contact_id ?? null,
+        deal_id: booking.deal_id ?? null,
+        actor_id: booking.host_user_id,
+        kind: 'meeting_rescheduled',
+        channel: 'scheduling',
+        summary: `Guest rescheduled "${booking.title}" from ${previousStart} to ${newStartIso}.`,
+        metadata_json: {
+          booking_id: booking.id,
+          pool_slug: pool.slug,
+          previous_start_time: previousStart,
+          new_start_time: newStartIso,
+          timezone: body.timezone ?? 'UTC',
+        },
+        occurred_at: nowStr,
+      },
+      { isSample: false, createdAt: nowStr },
+    );
+
+    await appendAudit(d1, {
+      tenantId,
+      action: 'scheduling.public_booking_rescheduled',
+      actorId: booking.attendee_email,
+      principalKind: 'public',
+      entityType: 'booking',
+      entityId: booking.id,
+      payload: {
+        pool_slug: pool.slug,
+        previous_start_time: previousStart,
+        new_start_time: newStartIso,
+      },
+      createdAt: nowStr,
+    });
+
+    const hostDisplayName = formatPublicHostDisplayName(booking.host_user_id);
+    const details = buildPublicDetailsText(hostDisplayName, booking.video_url);
+    const icsUrl = buildPublicIcsUrl(pool.slug, booking.id, body.manage_token);
+    const ics = buildIcsInvite({
+      uid: booking.id,
+      dtStampIso: nowStr,
+      startIso: newStartIso,
+      endIso: newEndIso,
+      summary: booking.title,
+      description: details,
+      location: booking.video_url,
+      sequence: 1,
+    });
+    const calendarLinks = buildCalendarLinks({
+      title: booking.title,
+      startIso: newStartIso,
+      endIso: newEndIso,
+      details,
+      location: booking.video_url,
+    });
+
+    return c.json({
+      ok: true,
+      host_name: hostDisplayName,
+      booking: {
+        id: updatedBooking.id,
+        pool_id: updatedBooking.pool_id,
+        contact_id: updatedBooking.contact_id,
+        company_id: updatedBooking.company_id,
+        deal_id: updatedBooking.deal_id,
+        title: updatedBooking.title,
+        attendee_name: updatedBooking.attendee_name,
+        attendee_email: updatedBooking.attendee_email,
+        host_display_name: hostDisplayName,
+        start_time: updatedBooking.start_time,
+        end_time: updatedBooking.end_time,
+        status: updatedBooking.status,
+        video_url: updatedBooking.video_url,
+        timezone: body.timezone ?? 'UTC',
+        created_at: updatedBooking.created_at,
+        updated_at: updatedBooking.updated_at,
+      },
+      manage_token: body.manage_token,
+      ics_url: icsUrl,
+      ics,
+      calendar_links: {
+        google: calendarLinks.google,
+        outlook: calendarLinks.outlook,
+      },
+      google_calendar_url: calendarLinks.googleCalendarUrl,
+      outlook_calendar_url: calendarLinks.outlookCalendarUrl,
+    });
+  });
+
+  app.post('/api/public/book/:slug/bookings/:id/cancel', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    await enforceOtpVerifyLimit(deps.rateLimiter, {
+      scope: 'viewer',
+      ip: c.req.header('CF-Connecting-IP'),
+    });
+
+    if (deps.gtmV2Proxy?.embedded !== true) {
+      return c.json({ error: 'gtm_core_unconfigured' }, 503);
+    }
+
+    const { d1, tenantId, nowMs, nowStr } = await initEmbeddedStore();
+    const body = await parseJson(c, CancelBookingBody);
+    const slug = (c.req.param('slug') ?? '').trim().toLowerCase();
+    const bookingId = (c.req.param('id') ?? '').trim();
+
+    const [pools, booking] = await Promise.all([
+      listRecords<SchedulingPoolRecord>(d1, tenantId, 'scheduling_pools'),
+      getRecord<BookingRecord>(d1, tenantId, 'bookings', bookingId),
+    ]);
+
+    const pool = pools.find((p) => p.slug.trim().toLowerCase() === slug);
+    if (!pool || !booking || booking.pool_id !== pool.id) {
+      throw new AppError('not_found', 'Booking not found');
+    }
+
+    const verified = await verifyBookingManageToken({
+      token: body.manage_token,
+      signingSecret: bookingSigningSecret(),
+      nowMs,
+      expectedBookingId: booking.id,
+      expectedPoolSlug: pool.slug,
+    });
+    if (!verified.valid) {
+      throw new AppError('unauthenticated', verified.reason);
+    }
+
+    const updatedBooking: BookingRecord = {
+      ...booking,
+      status: 'cancelled',
+      updated_at: nowStr,
+    };
+
+    await putRecord(d1, tenantId, 'bookings', booking.id, updatedBooking, {
+      isSample: false,
+      createdAt: booking.created_at,
+      updatedAt: nowStr,
+    });
+
+    const reason = body.reason?.trim() || 'Guest cancelled via manage link';
+    const actId = newPrefixedId('act');
+    await putRecord<ActivityRecord>(
+      d1,
+      tenantId,
+      'activities',
+      actId,
+      {
+        id: actId,
+        tenant_id: tenantId,
+        company_id: booking.company_id ?? null,
+        contact_id: booking.contact_id ?? null,
+        deal_id: booking.deal_id ?? null,
+        actor_id: booking.host_user_id,
+        kind: 'meeting_cancelled',
+        channel: 'scheduling',
+        summary: `Guest cancelled "${booking.title}" (${reason}).`,
+        metadata_json: {
+          booking_id: booking.id,
+          pool_slug: pool.slug,
+          reason,
+        },
+        occurred_at: nowStr,
+      },
+      { isSample: false, createdAt: nowStr },
+    );
+
+    await appendAudit(d1, {
+      tenantId,
+      action: 'scheduling.public_booking_cancelled',
+      actorId: booking.attendee_email,
+      principalKind: 'public',
+      entityType: 'booking',
+      entityId: booking.id,
+      payload: {
+        pool_slug: pool.slug,
+        reason,
+      },
+      createdAt: nowStr,
+    });
+
+    const hostDisplayName = formatPublicHostDisplayName(booking.host_user_id);
+    return c.json({
+      ok: true,
+      status: 'cancelled',
+      cancelled_at: nowStr,
+      booking: {
+        id: updatedBooking.id,
+        pool_id: updatedBooking.pool_id,
+        title: updatedBooking.title,
+        attendee_name: updatedBooking.attendee_name,
+        attendee_email: updatedBooking.attendee_email,
+        host_display_name: hostDisplayName,
+        start_time: updatedBooking.start_time,
+        end_time: updatedBooking.end_time,
+        status: updatedBooking.status,
+        updated_at: updatedBooking.updated_at,
+      },
+    });
   });
 
   return app;

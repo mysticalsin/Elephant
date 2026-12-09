@@ -3,6 +3,7 @@ import { hasSection } from '@vision/core';
 import type {
   AgentBriefRequest,
   AgentBriefResponse,
+  CompanyRecord,
   ContactRecord,
   DealRecord,
   InboxThreadRecord,
@@ -40,6 +41,11 @@ import {
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
+import {
+  RainActivityHeatmap,
+  RainFunnelChart,
+  RainScoreConstellation,
+} from '@/components/insights/RainInsightsCharts';
 import { useWorkspace } from '@/components/shell/WorkspaceContext';
 import { toast } from '@/components/ui/toast';
 import { useMe } from '@/lib/auth';
@@ -410,6 +416,13 @@ export function ElephantCommandCenter() {
   const contactsQuery = useQuery({
     queryKey: gtmV2Keys.contacts(),
     queryFn: ({ signal }) => gtmV2Fetch<ContactRecord[]>('/crm/contacts', { signal }),
+    enabled: canCrm,
+    retry: false,
+  });
+
+  const companiesQuery = useQuery({
+    queryKey: gtmV2Keys.companies(),
+    queryFn: ({ signal }) => gtmV2Fetch<CompanyRecord[]>('/crm/companies', { signal }),
     enabled: canCrm,
     retry: false,
   });
@@ -1559,6 +1572,104 @@ export function ElephantCommandCenter() {
           </section>
         </div>
       </div>
+
+      {/* Rain Intelligence Pure-SVG Visuals */}
+      {canCrm &&
+      ((aggregatesQuery.data?.length ?? 0) > 0 || (companiesQuery.data?.length ?? 0) > 0) ? (
+        <section aria-label="Rain Intelligence Telemetry" className="grid gap-6">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-heading">
+                Rain Revenue Telemetry
+              </h2>
+              <p className="text-xs text-ardoise dark:text-muted-foreground">
+                Live pipeline stage conversion, ICP account constellation, and 12-week GTM cadence.
+              </p>
+            </div>
+            <Link
+              to="/gtm/crm"
+              className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
+            >
+              <span>Inspect Org Charts &amp; Pipeline</span>
+              <ArrowRight className="size-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <RainFunnelChart
+              title="Pipeline Stage Conversion"
+              subtitle="Live stage distribution and pass-through rates"
+              stages={(() => {
+                const STAGE_ORDER = ['new', 'talking', 'meeting_booked', 'sql', 'proposal', 'won'];
+                const byStage = new Map<
+                  string,
+                  { count: number; parts: string[] }
+                >();
+                for (const row of aggregatesQuery.data ?? []) {
+                  const key = row.stage.trim().toLowerCase();
+                  const cur = byStage.get(key) ?? { count: 0, parts: [] };
+                  cur.count += row.deal_count;
+                  cur.parts.push(formatMinorMoney(row.total_amount_minor, row.currency));
+                  byStage.set(key, cur);
+                }
+                return [...byStage.entries()]
+                  .sort(([a], [b]) => {
+                    const ia = STAGE_ORDER.indexOf(a);
+                    const ib = STAGE_ORDER.indexOf(b);
+                    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+                  })
+                  .map(([stage, info]) => ({
+                    key: stage,
+                    label: stage
+                      .split(/[_\s-]+/)
+                      .filter(Boolean)
+                      .map((w) =>
+                        w === 'sql' ? 'SQL' : `${w.charAt(0).toUpperCase()}${w.slice(1)}`,
+                      )
+                      .join(' '),
+                    count: info.count,
+                    valueLabel: info.parts.join(' + '),
+                  }));
+              })()}
+            />
+
+            <RainScoreConstellation
+              title="Account Fit Constellation"
+              subtitle="Higher-scoring ICP accounts orbit closer to the Rain core"
+              centerLabel="Rain ICP"
+              accounts={(companiesQuery.data ?? []).slice(0, 18).map((co) => ({
+                id: co.id,
+                name: co.name,
+                score: typeof co.fit_score === 'number' ? co.fit_score : 72,
+                sector: co.industry || 'Enterprise',
+                detail: co.primary_domain || undefined,
+              }))}
+            />
+          </div>
+
+          <RainActivityHeatmap
+            title="12-Week Revenue & Outreach Cadence"
+            subtitle="Compiled from live deals, outbound drafts, and buyer replies"
+            days={(() => {
+              const byDate = new Map<string, number>();
+              const bump = (iso: string | null | undefined) => {
+                if (!iso || iso.length < 10) return;
+                const key = iso.slice(0, 10);
+                byDate.set(key, (byDate.get(key) ?? 0) + 1);
+              };
+              for (const deal of dealsQuery.data ?? []) bump(deal.updated_at || deal.created_at);
+              for (const draft of outboxQuery.data ?? []) bump(draft.created_at);
+              for (const thread of inboxQuery.data ?? []) bump(thread.last_message_at);
+              for (const contact of contactsQuery.data ?? []) bump(contact.updated_at || contact.created_at);
+              return [...byDate.entries()].map(([date, count]) => ({
+                date,
+                count,
+                detail: `${count} live GTM event${count === 1 ? '' : 's'}`,
+              }));
+            })()}
+          />
+        </section>
+      ) : null}
 
       {/* Quiet Footer Utility Bar */}
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5 text-xs text-ardoise dark:text-muted-foreground">

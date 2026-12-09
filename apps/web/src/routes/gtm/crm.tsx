@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { canActForSection } from '@vision/core';
 import type {
   CompanyRecord,
@@ -8,25 +9,38 @@ import type {
   PipelineAggregateRecord,
 } from '@vision/gtm-contract';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Briefcase,
   Building2,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   ExternalLink,
+  FileSpreadsheet,
+  FileText,
   GitMerge,
+  Globe,
   GripVertical,
   Inbox,
   Kanban,
   Link2,
   Mail,
   MessageSquarePlus,
+  Network,
+  Pencil,
   Plus,
+  Radar,
   Save,
   Search,
   Send,
+  ShieldAlert,
   SlidersHorizontal,
   Sparkles,
   Table2,
+  Target,
   Trash2,
   Users,
   X,
@@ -56,6 +70,7 @@ import { cn } from '@/lib/cn';
 import {
   type GtmCrmQueryResponse,
   gtmCrmExportCsvUrl,
+  gtmV2Fetch,
   useCreateGtmActivity,
   useCreateGtmCompany,
   useCreateGtmContact,
@@ -960,6 +975,10 @@ export default function GtmCrmPage() {
             <SlidersHorizontal className="mr-1.5 size-4" aria-hidden="true" />
             Custom Fields ({properties.data?.length ?? 0})
           </TabsTrigger>
+          <TabsTrigger value="intel">
+            <Network className="mr-1.5 size-4" aria-hidden="true" />
+            Org Chart &amp; Intel
+          </TabsTrigger>
         </TabsList>
 
         {/* Tab 1: Deal Pipeline */}
@@ -1687,6 +1706,23 @@ export default function GtmCrmPage() {
             </div>
           </section>
         </TabsContent>
+
+        {/* Tab 5: Org Chart & Intel */}
+        <TabsContent value="intel" className="space-y-6">
+          <OrgChartAndIntelTab
+            companies={companyList}
+            pipelineDeals={board.data ?? []}
+            onInspectContact={(contactId) => setInspectedEntity({ type: 'contact', id: contactId })}
+            onInspectCompany={(companyId) => setInspectedEntity({ type: 'company', id: companyId })}
+            onSaveContactOrgProps={async (contactId, customProps) => {
+              await updateContact.mutateAsync({
+                id: contactId,
+                input: { custom_props: customProps },
+              });
+            }}
+            isSavingContact={updateContact.isPending}
+          />
+        </TabsContent>
       </Tabs>
 
       {/* Slide-over Company / Contact Detail Drawer */}
@@ -2362,3 +2398,1662 @@ export default function GtmCrmPage() {
     </div>
   );
 }
+
+// ============================================================================
+// Tab 5: Org Chart & Intel (Buying Committee, Live Recon, BANT/MEDDIC, Prep)
+// ============================================================================
+
+type IntelBuyingRole =
+  | 'Economic Buyer'
+  | 'Champion'
+  | 'Technical Evaluator'
+  | 'Blocker'
+  | 'End User';
+
+const INTEL_BUYING_ROLES: readonly IntelBuyingRole[] = [
+  'Economic Buyer',
+  'Champion',
+  'Technical Evaluator',
+  'Blocker',
+  'End User',
+];
+
+interface IntelOrgNode {
+  id: string;
+  full_name: string;
+  title: string;
+  email: string | null;
+  email_status: string;
+  linkedin_url: string | null;
+  stage: string;
+  fit_score: number;
+  country_code: string;
+  seniority: string;
+  department: string;
+  buying_role: IntelBuyingRole;
+  buying_role_source: 'explicit' | 'classified';
+  manager_id: string | null;
+  manager_name: string | null;
+  edge_source: 'explicit' | 'inferred' | null;
+  explicit_manager_setting: string | null;
+  direct_report_ids: string[];
+  manager_span: number;
+  levels_to_top: number | null;
+  total_below: number;
+}
+
+interface IntelOrgTreeNode {
+  node: IntelOrgNode;
+  children: IntelOrgTreeNode[];
+}
+
+interface IntelBuyingCommitteePillar {
+  key: string;
+  label: string;
+  covered: boolean;
+  recommended_titles: string;
+  contacts: Array<{
+    id: string;
+    full_name: string;
+    title: string;
+    buying_role: IntelBuyingRole;
+  }>;
+}
+
+interface IntelBuyingCommittee {
+  coverage_score: number;
+  multithreading_grade: 'A' | 'B' | 'C' | 'D';
+  total_contacts: number;
+  verified_contacts: number;
+  pillars: IntelBuyingCommitteePillar[];
+  missing_roles: string[];
+  missing_role_alerts: string[];
+}
+
+interface IntelOrgGraph {
+  company_id: string;
+  company_name: string;
+  nodes: IntelOrgNode[];
+  roots: IntelOrgTreeNode[];
+  cycles: string[][];
+  anomalies: Array<{
+    type: string;
+    severity: 'warning' | 'error';
+    contact_ids: string[];
+    detail: string;
+  }>;
+  buying_committee: IntelBuyingCommittee;
+  stats: {
+    people_count: number;
+    relationship_count: number;
+    explicit_edges: number;
+    inferred_edges: number;
+    root_count: number;
+    max_depth: number;
+    cycle_count: number;
+  };
+}
+
+interface IntelReconResult {
+  domain: string | null;
+  target_url: string | null;
+  recon_mode: 'live' | 'partial' | 'crm_fallback';
+  pulled_at: string;
+  hero: {
+    title: string;
+    description: string;
+    h1: string;
+  };
+  company_type: string;
+  detected_stack: Array<{ tool: string; group: string; evidence: string }>;
+  schema_types: string[];
+  pricing: {
+    pricing_visible: boolean;
+    detected_prices: string[];
+    detected_tiers: string[];
+    billing_model: string;
+  };
+  ai_crawler_policy: {
+    policy: 'open' | 'selective' | 'restricted' | 'unknown';
+    blocked_bots: string[];
+    allowed_bots: string[];
+    sitemaps_listed: number;
+  };
+  ats: {
+    board: {
+      provider: string;
+      label: string;
+      token: string;
+      board_url: string;
+    } | null;
+    total_open_roles: number;
+    new_last_30_days: number;
+    gtm_relevant_count: number;
+    by_function: Record<string, number>;
+    sample_roles: Array<{
+      title: string;
+      department: string;
+      location: string;
+      posted: string;
+      url: string;
+      is_gtm_relevant: boolean;
+    }>;
+    source: string;
+  };
+  fetch_notes: string[];
+}
+
+interface IntelProspectAudit {
+  composite_score: number;
+  grade: 'A+' | 'A' | 'B' | 'C' | 'D';
+  grade_label: string;
+  confidence: 'high' | 'medium' | 'low';
+  dimensions: Array<{
+    key: string;
+    label: string;
+    score: number;
+    weight: number;
+    weighted_contribution: number;
+    summary: string;
+  }>;
+  bant: {
+    total: number;
+    budget: { score: number; max: 25; evidence: string[] };
+    authority: { score: number; max: 25; evidence: string[] };
+    need: { score: number; max: 25; evidence: string[] };
+    timeline: { score: number; max: 25; evidence: string[] };
+  };
+  meddic: {
+    metrics: number;
+    economic_buyer: number;
+    decision_criteria: number;
+    decision_process: number;
+    identify_pain: number;
+    champion: number;
+    overall: number;
+  };
+  weakest_meddic_gap: {
+    dimension: string;
+    label: string;
+    completeness: number;
+    recommendation: string;
+  };
+  recommended_action: string;
+  action_horizons: {
+    immediate_24_48h: string[];
+    short_term_1_2w: string[];
+    long_term_1_3m: string[];
+  };
+  buying_signals: string[];
+  risk_flags: string[];
+}
+
+interface IntelOrgChartResponse {
+  company: CompanyRecord;
+  org_chart: IntelOrgGraph;
+  deals: DealRecord[];
+  cached_recon: IntelReconResult | null;
+  cached_audit: IntelProspectAudit | null;
+}
+
+interface IntelReconResponse {
+  company: CompanyRecord;
+  recon: IntelReconResult;
+  audit: IntelProspectAudit;
+  buying_committee: IntelBuyingCommittee;
+}
+
+interface IntelObjectionEntry {
+  id: string;
+  objection: string;
+  category: string;
+  frequency: string;
+  acknowledge: string;
+  bridge: string;
+  close: string;
+}
+
+interface IntelMeetingPrep {
+  generated_at: string;
+  model_used: string;
+  deal_id: string;
+  deal_title: string;
+  deal_stage: string;
+  deal_value_formatted: string;
+  cheat_sheet: {
+    company: string;
+    primary_contact: string;
+    top_pain: string;
+    our_edge: string;
+    goal: string;
+    must_ask: string;
+    landmine: string;
+    next_step: string;
+  };
+  section_1_company_snapshot: {
+    name: string;
+    domain: string | null;
+    industry: string;
+    country_code: string;
+    employee_band: string;
+    fit_score: number;
+    prospect_grade: string;
+    detected_stack: string[];
+    hiring_summary: string;
+    executive_summary: string;
+  };
+  section_2_buying_committee: {
+    attendees: Array<{
+      contact_id: string;
+      full_name: string;
+      title: string;
+      seniority: string;
+      department: string;
+      buying_role: IntelBuyingRole;
+      focus_area: string;
+      likely_concern: string;
+      communication_style: string;
+    }>;
+    coverage_score: number;
+    missing_roles: string[];
+  };
+  section_3_bant_meddic_gaps: {
+    bant_total: number;
+    meddic_overall: number;
+    weakest_gap: {
+      label: string;
+      completeness: number;
+      recommendation: string;
+    };
+    gaps_to_validate: string[];
+  };
+  section_4_business_situation: {
+    current_state: string;
+    pain_points: string[];
+    business_impact: string;
+    trigger_events: string[];
+  };
+  section_5_talking_points: Array<{
+    step: string;
+    title: string;
+    script: string;
+  }>;
+  section_6_discovery_questions: Array<{
+    category: string;
+    question: string;
+    intent: string;
+  }>;
+  section_7_top_objections: IntelObjectionEntry[];
+  section_8_competitive_landmines: Array<{
+    landmine: string;
+    trap_to_avoid: string;
+    reframe: string;
+  }>;
+  section_9_success_metrics: string[];
+  section_10_next_steps: {
+    strong_interest: string;
+    moderate_interest: string;
+    needs_more_info: string;
+    not_a_fit: string;
+  };
+  all_objections_matrix: IntelObjectionEntry[];
+}
+
+interface IntelMeetingPrepResponse {
+  deal: DealRecord;
+  company: CompanyRecord | null;
+  meeting_prep: IntelMeetingPrep;
+}
+
+function initialsForName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '??';
+  if (parts.length === 1) return (parts[0] ?? '').slice(0, 2).toUpperCase();
+  return `${(parts[0] ?? '')[0] ?? ''}${(parts[parts.length - 1] ?? '')[0] ?? ''}`.toUpperCase();
+}
+
+function buyingRolePillClasses(role: IntelBuyingRole): string {
+  switch (role) {
+    case 'Economic Buyer':
+      return 'border-averse/20 bg-pousse text-averse font-semibold';
+    case 'Champion':
+      return 'border-eclaircie/50 bg-eclaircie-soft text-averse font-semibold';
+    case 'Technical Evaluator':
+      return 'border-averse/30 bg-averse text-blanc dark:bg-averse-mid dark:text-pousse';
+    case 'Blocker':
+      return 'border-danger/30 bg-danger-soft text-danger';
+    default:
+      return 'border-border bg-muted text-foreground';
+  }
+}
+
+function gradeBadgeClasses(grade: string): string {
+  if (grade === 'A+' || grade === 'A') {
+    return 'bg-pousse text-averse border-averse/20';
+  }
+  if (grade === 'B') {
+    return 'bg-eclaircie-soft text-averse border-eclaircie/40';
+  }
+  if (grade === 'C') {
+    return 'bg-warning-soft text-warning-text border-eclaircie/40';
+  }
+  return 'bg-danger-soft text-danger border-danger/30';
+}
+
+function OrgTreeBranch({
+  tree,
+  allNodes,
+  depth,
+  onInspectContact,
+  onSaveNode,
+  isSaving,
+}: {
+  tree: IntelOrgTreeNode;
+  allNodes: readonly IntelOrgNode[];
+  depth: number;
+  onInspectContact: (contactId: string) => void;
+  onSaveNode: (
+    contactId: string,
+    managerSetting: string | null,
+    buyingRole: string | null,
+  ) => Promise<void>;
+  isSaving: boolean;
+}) {
+  const { node, children } = tree;
+  const [editing, setEditing] = useState(false);
+  const [managerDraft, setManagerDraft] = useState(node.explicit_manager_setting ?? '');
+  const [roleDraft, setRoleDraft] = useState(
+    node.buying_role_source === 'explicit' ? node.buying_role : '',
+  );
+
+  const otherNodes = allNodes.filter((n) => n.id !== node.id);
+
+  async function handleSave() {
+    await onSaveNode(
+      node.id,
+      managerDraft.trim() ? managerDraft.trim() : null,
+      roleDraft.trim() ? roleDraft.trim() : null,
+    );
+    setEditing(false);
+  }
+
+  return (
+    <div className={cn('relative', depth > 0 && 'ml-5 border-l-2 border-border pl-4 sm:ml-7 sm:pl-5')}>
+      {depth > 0 ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-[2px] top-6 h-[2px] w-4 bg-border sm:w-5"
+        />
+      ) : null}
+
+      <div className="rounded-2xl border border-border bg-background/80 p-3.5 shadow-xs transition-colors hover:border-primary/40">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-3">
+            {/* Rain Éclaircie named-person avatar (Averse text for WCAG contrast invariant) */}
+            <div
+              aria-hidden="true"
+              className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-eclaircie/50 bg-eclaircie font-mono text-xs font-bold text-averse shadow-xs"
+            >
+              {initialsForName(node.full_name)}
+            </div>
+
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onInspectContact(node.id)}
+                  className="truncate text-left text-sm font-semibold text-heading hover:underline"
+                >
+                  {node.full_name}
+                </button>
+                <span
+                  className={cn(
+                    'inline-flex items-center rounded-[6px] border px-2 py-0.5 font-mono text-[0.65rem]',
+                    buyingRolePillClasses(node.buying_role),
+                  )}
+                >
+                  {node.buying_role}
+                </span>
+                {node.buying_role_source === 'explicit' ? (
+                  <span className="font-mono text-[0.6rem] text-muted-foreground">(manual)</span>
+                ) : null}
+              </div>
+
+              <p className="text-xs text-muted-foreground">
+                {node.title}
+                {node.email ? ` · ${node.email}` : ''}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <Badge tone="neutral" className="rounded-[6px] px-2 py-0.5 font-mono text-[0.65rem]">
+                  {node.seniority}
+                </Badge>
+                <Badge tone="neutral" className="rounded-[6px] px-2 py-0.5 font-mono text-[0.65rem]">
+                  {node.department}
+                </Badge>
+                <Badge
+                  tone={node.edge_source === 'explicit' ? 'success' : 'neutral'}
+                  className="rounded-[6px] px-2 py-0.5 font-mono text-[0.65rem]"
+                >
+                  {node.edge_source === 'explicit'
+                    ? 'Explicit chain'
+                    : node.edge_source === 'inferred'
+                      ? 'Inferred chain'
+                      : 'Top of account'}
+                </Badge>
+                <span className="font-mono text-[0.65rem] text-muted-foreground">
+                  Lvl {node.levels_to_top ?? '?'} · Span {node.manager_span} · Subtree{' '}
+                  {node.total_below}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 shrink-0 px-2 text-xs"
+            onClick={() => {
+              setManagerDraft(node.explicit_manager_setting ?? '');
+              setRoleDraft(node.buying_role_source === 'explicit' ? node.buying_role : '');
+              setEditing((prev) => !prev);
+            }}
+          >
+            <Pencil className="size-3" aria-hidden="true" />
+            {editing ? 'Close' : 'Set Manager / Role'}
+          </Button>
+        </div>
+
+        {editing ? (
+          <div className="mt-3 grid gap-2.5 rounded-xl border border-border bg-card p-3 sm:grid-cols-[1fr_1fr_auto]">
+            <div>
+              <Label
+                htmlFor={`org-mgr-${node.id}`}
+                className="font-mono text-[0.65rem] uppercase text-muted-foreground"
+              >
+                Reports To (Manager)
+              </Label>
+              <select
+                id={`org-mgr-${node.id}`}
+                value={managerDraft}
+                onChange={(e) => setManagerDraft(e.target.value)}
+                className="mt-1 h-9 w-full rounded-xl border border-input bg-background px-2.5 text-xs text-foreground"
+              >
+                <option value="">Auto-infer by seniority</option>
+                <option value="__top__">Top of account (no manager)</option>
+                {otherNodes.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.full_name} ({candidate.title})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <Label
+                htmlFor={`org-role-${node.id}`}
+                className="font-mono text-[0.65rem] uppercase text-muted-foreground"
+              >
+                Buying Role
+              </Label>
+              <select
+                id={`org-role-${node.id}`}
+                value={roleDraft}
+                onChange={(e) => setRoleDraft(e.target.value)}
+                className="mt-1 h-9 w-full rounded-xl border border-input bg-background px-2.5 text-xs text-foreground"
+              >
+                <option value="">Auto-classify from title</option>
+                {INTEL_BUYING_ROLES.map((role) => (
+                  <option key={role} value={role}>
+                    {role}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-end gap-1.5">
+              <Button
+                size="sm"
+                className="h-9"
+                loading={isSaving}
+                onClick={() => void handleSave()}
+              >
+                <Save className="size-3.5" aria-hidden="true" />
+                Save
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {children.length > 0 ? (
+        <div className="mt-3 space-y-3">
+          {children.map((child) => (
+            <OrgTreeBranch
+              key={child.node.id}
+              tree={child}
+              allNodes={allNodes}
+              depth={depth + 1}
+              onInspectContact={onInspectContact}
+              onSaveNode={onSaveNode}
+              isSaving={isSaving}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function OrgChartAndIntelTab({
+  companies,
+  pipelineDeals,
+  onInspectContact,
+  onInspectCompany,
+  onSaveContactOrgProps,
+  isSavingContact,
+}: {
+  companies: readonly CompanyRecord[];
+  pipelineDeals: readonly DealRecord[];
+  onInspectContact: (contactId: string) => void;
+  onInspectCompany: (companyId: string) => void;
+  onSaveContactOrgProps: (
+    contactId: string,
+    customProps: Record<string, string | null>,
+  ) => Promise<void>;
+  isSavingContact: boolean;
+}) {
+  const qc = useQueryClient();
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>('');
+  const [selectedDealId, setSelectedDealId] = useState<string>('');
+  const [reconByCompany, setReconByCompany] = useState<
+    Record<string, { recon: IntelReconResult; audit: IntelProspectAudit }>
+  >({});
+  const [isRunningRecon, setIsRunningRecon] = useState(false);
+  const [isExportingXlsx, setIsExportingXlsx] = useState(false);
+  const [isGeneratingPrep, setIsGeneratingPrep] = useState(false);
+  const [meetingPrepByDeal, setMeetingPrepByDeal] = useState<Record<string, IntelMeetingPrep>>({});
+  const [showFullObjectionMatrix, setShowFullObjectionMatrix] = useState(false);
+
+  const activeCompanyId = useMemo(() => {
+    if (selectedCompanyId && companies.some((c) => c.id === selectedCompanyId)) {
+      return selectedCompanyId;
+    }
+    return companies[0]?.id ?? '';
+  }, [companies, selectedCompanyId]);
+
+  const activeCompany = useMemo(
+    () => companies.find((c) => c.id === activeCompanyId) ?? null,
+    [companies, activeCompanyId],
+  );
+
+  const orgQuery = useQuery({
+    queryKey: ['gtm-v2', 'crm', 'org-chart', activeCompanyId],
+    queryFn: ({ signal }) =>
+      gtmV2Fetch<IntelOrgChartResponse>(
+        `/crm/companies/${encodeURIComponent(activeCompanyId)}/org-chart`,
+        { signal },
+      ),
+    enabled: Boolean(activeCompanyId),
+  });
+
+  const companyDeals = useMemo(() => {
+    const fromOrg = orgQuery.data?.deals ?? [];
+    if (fromOrg.length > 0) return fromOrg;
+    return pipelineDeals.filter((d) => d.company_id === activeCompanyId);
+  }, [orgQuery.data?.deals, pipelineDeals, activeCompanyId]);
+
+  const activeDealId = useMemo(() => {
+    if (selectedDealId && companyDeals.some((d) => d.id === selectedDealId)) {
+      return selectedDealId;
+    }
+    if (companyDeals[0]?.id) return companyDeals[0].id;
+    return pipelineDeals[0]?.id ?? '';
+  }, [selectedDealId, companyDeals, pipelineDeals]);
+
+  const activeRecon =
+    reconByCompany[activeCompanyId]?.recon ?? orgQuery.data?.cached_recon ?? null;
+  const activeAudit =
+    reconByCompany[activeCompanyId]?.audit ?? orgQuery.data?.cached_audit ?? null;
+  const activeMeetingPrep = activeDealId ? (meetingPrepByDeal[activeDealId] ?? null) : null;
+
+  async function handleRunLiveRecon() {
+    if (!activeCompanyId) return;
+    setIsRunningRecon(true);
+    try {
+      const res = await gtmV2Fetch<IntelReconResponse>(
+        `/crm/companies/${encodeURIComponent(activeCompanyId)}/recon`,
+        { method: 'POST', body: {} },
+      );
+      setReconByCompany((prev) => ({
+        ...prev,
+        [activeCompanyId]: { recon: res.recon, audit: res.audit },
+      }));
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'companies'] });
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'prospecting', 'observations'] });
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'activities'] });
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'crm', 'org-chart', activeCompanyId] });
+      toast.success({
+        title: `Recon complete: Grade ${res.audit.grade} (${res.audit.composite_score}/100)`,
+        description: `BANT ${res.audit.bant.total}/100, MEDDIC ${res.audit.meddic.overall}%, ${res.recon.detected_stack.length} stack tool(s) detected.`,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Live recon failed',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    } finally {
+      setIsRunningRecon(false);
+    }
+  }
+
+  async function handleGenerateMeetingPrep() {
+    if (!activeDealId) {
+      toast.error({
+        title: 'No deal selected',
+        description: 'Create a deal in the Deal Pipeline tab to generate an executive brief.',
+      });
+      return;
+    }
+    setIsGeneratingPrep(true);
+    try {
+      const res = await gtmV2Fetch<IntelMeetingPrepResponse>(
+        `/crm/deals/${encodeURIComponent(activeDealId)}/meeting-prep`,
+        { method: 'POST', body: {} },
+      );
+      setMeetingPrepByDeal((prev) => ({
+        ...prev,
+        [activeDealId]: res.meeting_prep,
+      }));
+      void qc.invalidateQueries({ queryKey: ['gtm-v2', 'activities'] });
+      toast.success({
+        title: 'Executive Meeting Prep ready',
+        description: `10-section brief and 15-objection matrix generated for ${res.deal.title}.`,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Meeting prep generation failed',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    } finally {
+      setIsGeneratingPrep(false);
+    }
+  }
+
+  async function handleExportXlsx() {
+    if (!activeCompanyId || !activeCompany) return;
+    setIsExportingXlsx(true);
+    try {
+      const res = await fetch(
+        `/api/v2/gtm/crm/companies/${encodeURIComponent(activeCompanyId)}/org-chart.xlsx`,
+        {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: { 'X-Vision-Request': '1' },
+        },
+      );
+      if (!res.ok) {
+        throw new Error(`Export failed with HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      const slug = activeCompany.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `elephant-${slug || 'account'}-org-chart.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast.success({
+        title: 'Org Workbook downloaded',
+        description: `Exported 2-sheet .xlsx workbook (People + Relationships) for ${activeCompany.name}.`,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not export .xlsx workbook',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    } finally {
+      setIsExportingXlsx(false);
+    }
+  }
+
+  async function handleSaveOrgNode(
+    contactId: string,
+    managerSetting: string | null,
+    buyingRole: string | null,
+  ) {
+    try {
+      await onSaveContactOrgProps(contactId, {
+        manager_contact_id: managerSetting,
+        buying_role: buyingRole,
+      });
+      await qc.invalidateQueries({ queryKey: ['gtm-v2', 'crm', 'org-chart', activeCompanyId] });
+      toast.success({ title: 'Org chart hierarchy updated' });
+    } catch (err) {
+      toast.error({
+        title: 'Could not update org node',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  if (companies.length === 0) {
+    return (
+      <EmptyState
+        icon={Network}
+        title="No accounts in CRM yet"
+        description="Add a company in the Companies & Contacts tab to map its buying committee and run live prospect recon."
+        className="py-12"
+      />
+    );
+  }
+
+  const orgChart = orgQuery.data?.org_chart ?? null;
+  const committee = orgChart?.buying_committee ?? null;
+
+  return (
+    <div className="space-y-6">
+      {/* Top Control Bar: Company Selector + 1-Click Intelligence Actions */}
+      <section className="space-y-4 rounded-3xl border border-averse/20 bg-card p-5 shadow-(--shadow-card)">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="grid min-w-[260px] flex-1 gap-3 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="intel-company-select">Target Account</Label>
+              <select
+                id="intel-company-select"
+                value={activeCompanyId}
+                onChange={(e) => {
+                  setSelectedCompanyId(e.target.value);
+                  setSelectedDealId('');
+                }}
+                className="mt-1 h-10 w-full rounded-xl border border-input bg-card px-3 text-sm font-medium text-foreground"
+              >
+                {companies.map((co) => (
+                  <option key={co.id} value={co.id}>
+                    {co.name} ({co.primary_domain ?? co.industry})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <Label htmlFor="intel-deal-select">Deal for Meeting Prep</Label>
+              <select
+                id="intel-deal-select"
+                value={activeDealId}
+                onChange={(e) => setSelectedDealId(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-input bg-card px-3 text-sm text-foreground"
+              >
+                {companyDeals.length > 0 ? (
+                  companyDeals.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.title} ({d.stage})
+                    </option>
+                  ))
+                ) : pipelineDeals.length > 0 ? (
+                  pipelineDeals.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.title} ({d.stage})
+                    </option>
+                  ))
+                ) : (
+                  <option value="">No active deals yet</option>
+                )}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="primary"
+              loading={isRunningRecon}
+              disabled={!activeCompanyId}
+              onClick={() => void handleRunLiveRecon()}
+            >
+              <Radar className="size-4" aria-hidden="true" />
+              Run Live Website &amp; BANT/MEDDIC Recon
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={isGeneratingPrep}
+              disabled={!activeDealId}
+              onClick={() => void handleGenerateMeetingPrep()}
+            >
+              <Briefcase className="size-4" aria-hidden="true" />
+              Generate Executive Meeting Prep
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={isExportingXlsx}
+              disabled={!activeCompanyId}
+              onClick={() => void handleExportXlsx()}
+            >
+              <FileSpreadsheet className="size-4" aria-hidden="true" />
+              Export .XLSX Org Workbook
+            </Button>
+          </div>
+        </div>
+
+        {activeCompany ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onInspectCompany(activeCompany.id)}
+                className="inline-flex items-center gap-1.5 font-semibold text-heading hover:underline"
+              >
+                <Building2 className="size-3.5 text-primary" aria-hidden="true" />
+                {activeCompany.name}
+              </button>
+              <span className="font-mono text-muted-foreground">
+                {activeCompany.primary_domain ?? 'No domain'}
+              </span>
+              <Badge tone="neutral" className="rounded-[6px] font-mono">
+                {activeCompany.industry}
+              </Badge>
+              <Badge tone="neutral" className="rounded-[6px] font-mono">
+                {activeCompany.employee_band}
+              </Badge>
+              <Badge tone="neutral" className="rounded-[6px] font-mono">
+                {activeCompany.country_code}
+              </Badge>
+            </div>
+            <Badge
+              tone={activeCompany.fit_score >= 75 ? 'success' : 'neutral'}
+              className="rounded-[6px] font-mono"
+            >
+              Account Fit {activeCompany.fit_score}/100
+            </Badge>
+          </div>
+        ) : null}
+      </section>
+
+      {/* Multi-Threading & Buying Committee Health Strip */}
+      {committee ? (
+        <section
+          aria-label="Multi-Threading and Buying Committee Health"
+          className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
+                BUYING COMMITTEE HEALTH
+              </p>
+              <h2 className="mt-0.5 text-lg font-semibold text-heading">
+                Multi-Threading Coverage: {committee.coverage_score}%
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-xl border px-3 py-1 font-mono text-xs font-bold',
+                  gradeBadgeClasses(committee.multithreading_grade),
+                )}
+              >
+                Multi-Threading Grade {committee.multithreading_grade}
+              </span>
+              <Badge tone="neutral" className="rounded-[6px] font-mono">
+                {committee.total_contacts} Stakeholders · {committee.verified_contacts} Verified
+              </Badge>
+            </div>
+          </div>
+
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              className={cn(
+                'h-full rounded-full transition-all duration-300',
+                committee.coverage_score >= 75
+                  ? 'bg-pousse'
+                  : committee.coverage_score >= 50
+                    ? 'bg-eclaircie'
+                    : 'bg-danger',
+              )}
+              style={{ width: `${Math.max(4, committee.coverage_score)}%` }}
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {committee.pillars.map((pillar) => (
+              <div
+                key={pillar.key}
+                className={cn(
+                  'rounded-2xl border p-3.5 text-xs',
+                  pillar.covered
+                    ? 'border-pousse/60 bg-pousse-soft/35 dark:border-pousse/30 dark:bg-pousse/10'
+                    : 'border-dashed border-eclaircie/60 bg-eclaircie-soft/25 dark:border-eclaircie/35 dark:bg-eclaircie/10',
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-heading">{pillar.label}</span>
+                  {pillar.covered ? (
+                    <CheckCircle2
+                      className="size-4 shrink-0 text-averse dark:text-pousse"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <AlertTriangle
+                      className="size-4 shrink-0 text-warning-text"
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
+                {pillar.contacts.length > 0 ? (
+                  <ul className="mt-2 space-y-1">
+                    {pillar.contacts.map((ct) => (
+                      <li key={ct.id} className="truncate font-medium text-foreground">
+                        {ct.full_name}{' '}
+                        <span className="text-muted-foreground">({ct.title})</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 text-[0.7rem] text-muted-foreground">
+                    Not mapped. Target: {pillar.recommended_titles}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {committee.missing_role_alerts.length > 0 ? (
+            <div className="rounded-2xl border border-eclaircie/50 bg-eclaircie-soft/40 p-3.5 text-xs text-averse dark:border-eclaircie/30 dark:bg-eclaircie/15 dark:text-foreground">
+              <p className="inline-flex items-center gap-1.5 font-mono text-[0.65rem] font-semibold uppercase tracking-wider">
+                <ShieldAlert className="size-3.5" aria-hidden="true" />
+                Missing Buying-Committee Roles ({committee.missing_roles.length})
+              </p>
+              <ul className="mt-1.5 space-y-1">
+                {committee.missing_role_alerts.map((alert) => (
+                  <li key={alert}>{alert}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* Main 2-Column Workspace: Top-Down Org Tree + Live Recon / BANT / MEDDIC Audit */}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+        {/* Left: Interactive Top-Down Visual Org Tree */}
+        <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <div>
+              <h3 className="inline-flex items-center gap-2 text-base font-semibold text-heading">
+                <Network className="size-4 text-primary" aria-hidden="true" />
+                Account Org Tree ({orgChart?.stats.people_count ?? 0})
+              </h3>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Explicit manager chains and seniority-inferred hierarchy. Click any node to edit
+                reporting lines or buying roles inline.
+              </p>
+            </div>
+            {orgChart ? (
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[0.65rem]">
+                <Badge tone="neutral" className="rounded-[6px]">
+                  {orgChart.stats.explicit_edges} explicit
+                </Badge>
+                <Badge tone="neutral" className="rounded-[6px]">
+                  {orgChart.stats.inferred_edges} inferred
+                </Badge>
+                <Badge tone="neutral" className="rounded-[6px]">
+                  Depth {orgChart.stats.max_depth}
+                </Badge>
+              </div>
+            ) : null}
+          </div>
+
+          {orgChart && orgChart.anomalies.length > 0 ? (
+            <div className="space-y-1 rounded-2xl border border-warning-text/30 bg-warning-soft/50 p-3 text-xs text-warning-text">
+              <p className="font-mono text-[0.65rem] font-semibold uppercase tracking-wider">
+                Hierarchy Diagnostics ({orgChart.anomalies.length})
+              </p>
+              {orgChart.anomalies.slice(0, 4).map((issue, idx) => (
+                <p key={`${issue.type}-${idx}`}>
+                  [{issue.type.replace(/_/g, ' ')}] {issue.detail}
+                </p>
+              ))}
+            </div>
+          ) : null}
+
+          {orgQuery.isLoading ? (
+            <p className="rounded-2xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+              Building account org graph...
+            </p>
+          ) : !orgChart || orgChart.roots.length === 0 ? (
+            <EmptyState
+              icon={Users}
+              title="No contacts linked to this account"
+              description="Add contacts under Companies & Contacts to visualize the top-down org tree and buying committee."
+              className="py-8"
+            />
+          ) : (
+            <div className="space-y-3.5">
+              {orgChart.roots.map((root) => (
+                <OrgTreeBranch
+                  key={root.node.id}
+                  tree={root}
+                  allNodes={orgChart.nodes}
+                  depth={0}
+                  onInspectContact={onInspectContact}
+                  onSaveNode={handleSaveOrgNode}
+                  isSaving={isSavingContact}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Right: Live Website/ATS Recon & Deterministic BANT + MEDDIC Audit */}
+        <section className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-(--shadow-card)">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <div>
+              <h3 className="inline-flex items-center gap-2 text-base font-semibold text-heading">
+                <Globe className="size-4 text-primary" aria-hidden="true" />
+                Live Recon &amp; BANT / MEDDIC Audit
+              </h3>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                SSRF-safe stack profiling, ATS open roles, BANT 4x25, MEDDIC completeness, and
+                5-dimension composite scoring.
+              </p>
+            </div>
+            {activeAudit ? (
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-xl border px-3 py-1 font-mono text-sm font-bold',
+                  gradeBadgeClasses(activeAudit.grade),
+                )}
+              >
+                {activeAudit.grade} · {activeAudit.composite_score}/100
+              </span>
+            ) : null}
+          </div>
+
+          {!activeRecon || !activeAudit ? (
+            <div className="space-y-3 rounded-2xl border border-dashed border-border bg-background/60 p-6 text-center">
+              <Radar className="mx-auto size-8 text-primary" aria-hidden="true" />
+              <p className="text-sm font-semibold text-heading">
+                Ready for Live Website &amp; BANT/MEDDIC Recon
+              </p>
+              <p className="mx-auto max-w-md text-xs text-muted-foreground">
+                Inspect {activeCompany?.name ?? 'this account'} for 50+ MarTech, CRM, payment, and
+                ATS stack signals, pricing tiers, AI crawler policy, and deterministic qualification
+                scores.
+              </p>
+              <Button
+                size="sm"
+                variant="primary"
+                loading={isRunningRecon}
+                onClick={() => void handleRunLiveRecon()}
+              >
+                <Radar className="size-4" aria-hidden="true" />
+                Run Live Recon Now
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {/* Recon Summary Strip */}
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <Badge
+                  tone={activeRecon.recon_mode === 'live' ? 'success' : 'neutral'}
+                  className="rounded-[6px] font-mono"
+                >
+                  Mode: {activeRecon.recon_mode.replace(/_/g, ' ')}
+                </Badge>
+                <Badge tone="neutral" className="rounded-[6px] font-mono">
+                  Confidence: {activeAudit.confidence}
+                </Badge>
+                <Badge tone="neutral" className="rounded-[6px] font-mono">
+                  Type: {activeRecon.company_type}
+                </Badge>
+                <Badge tone="neutral" className="rounded-[6px] font-mono">
+                  Pricing: {activeRecon.pricing.billing_model.replace(/_/g, ' ')}
+                </Badge>
+                <Badge tone="neutral" className="rounded-[6px] font-mono">
+                  AI Crawlers: {activeRecon.ai_crawler_policy.policy}
+                </Badge>
+              </div>
+
+              {/* Detected Tech Stack Pills */}
+              <div className="space-y-2">
+                <p className="font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Detected Tech Stack ({activeRecon.detected_stack.length})
+                </p>
+                {activeRecon.detected_stack.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No public script fingerprints detected on target pages.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeRecon.detected_stack.map((item) => (
+                      <span
+                        key={`${item.group}-${item.tool}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-medium text-heading"
+                      >
+                        <span>{item.tool}</span>
+                        <span className="font-mono text-[0.6rem] uppercase text-muted-foreground">
+                          {item.group}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {activeRecon.schema_types.length > 0 ? (
+                  <p className="font-mono text-[0.65rem] text-muted-foreground">
+                    Schema.org: {activeRecon.schema_types.slice(0, 6).join(', ')}
+                  </p>
+                ) : null}
+              </div>
+
+              {/* ATS Hiring Signals */}
+              <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-3.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                    ATS Hiring Signals
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {activeRecon.ats.board ? (
+                      <Badge tone="success" className="rounded-[6px] font-mono">
+                        {activeRecon.ats.board.label}
+                      </Badge>
+                    ) : null}
+                    <Badge tone="neutral" className="rounded-[6px] font-mono">
+                      {activeRecon.ats.total_open_roles} open · {activeRecon.ats.gtm_relevant_count}{' '}
+                      GTM/RevOps
+                    </Badge>
+                  </div>
+                </div>
+                {activeRecon.ats.sample_roles.length > 0 ? (
+                  <ul className="space-y-1">
+                    {activeRecon.ats.sample_roles.slice(0, 4).map((role, idx) => (
+                      <li
+                        key={`${role.title}-${idx}`}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="truncate font-medium text-heading">{role.title}</span>
+                        <span className="shrink-0 font-mono text-[0.65rem] text-muted-foreground">
+                          {role.department || role.location || role.posted}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-muted-foreground">
+                    No live Greenhouse, Lever, Ashby, or Workable job board detected on public
+                    pages.
+                  </p>
+                )}
+              </div>
+
+              {/* 5-Dimension Composite Breakdown */}
+              <div className="space-y-2">
+                <p className="font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                  5-Dimension Composite Prospect Score ({activeAudit.composite_score}/100 ·{' '}
+                  {activeAudit.grade_label})
+                </p>
+                <div className="space-y-2">
+                  {activeAudit.dimensions.map((dim) => (
+                    <div key={dim.key} className="space-y-1 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-heading">
+                          {dim.label}{' '}
+                          <span className="font-mono text-[0.65rem] text-muted-foreground">
+                            ({Math.round(dim.weight * 100)}%)
+                          </span>
+                        </span>
+                        <span className="font-mono font-semibold text-heading">
+                          {dim.score}/100
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-averse dark:bg-pousse"
+                          style={{ width: `${Math.max(4, dim.score)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* BANT (4x25 = 100) + MEDDIC (%) Grid */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                {/* BANT 0-100 Bars */}
+                <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                      BANT Scorecard
+                    </span>
+                    <span className="font-mono text-xs font-bold text-heading">
+                      {activeAudit.bant.total}/100
+                    </span>
+                  </div>
+                  {(
+                    [
+                      ['Budget', activeAudit.bant.budget],
+                      ['Authority', activeAudit.bant.authority],
+                      ['Need', activeAudit.bant.need],
+                      ['Timeline', activeAudit.bant.timeline],
+                    ] as const
+                  ).map(([label, dim]) => (
+                    <div key={label} className="space-y-1 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-foreground">{label}</span>
+                        <span className="font-mono text-muted-foreground">
+                          {dim.score}/{dim.max}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-pousse"
+                          style={{ width: `${Math.round((dim.score / dim.max) * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* MEDDIC % Completeness Bars */}
+                <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[0.65rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                      MEDDIC Completeness
+                    </span>
+                    <span className="font-mono text-xs font-bold text-heading">
+                      {activeAudit.meddic.overall}%
+                    </span>
+                  </div>
+                  {(
+                    [
+                      ['Metrics', activeAudit.meddic.metrics],
+                      ['Economic Buyer', activeAudit.meddic.economic_buyer],
+                      ['Decision Criteria', activeAudit.meddic.decision_criteria],
+                      ['Decision Process', activeAudit.meddic.decision_process],
+                      ['Identify Pain', activeAudit.meddic.identify_pain],
+                      ['Champion', activeAudit.meddic.champion],
+                    ] as const
+                  ).map(([label, value]) => (
+                    <div key={label} className="space-y-1 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-foreground">{label}</span>
+                        <span className="font-mono text-muted-foreground">{value}%</span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                        <div
+                          className={cn(
+                            'h-full rounded-full',
+                            value >= 67 ? 'bg-pousse' : value >= 34 ? 'bg-eclaircie' : 'bg-danger',
+                          )}
+                          style={{ width: `${Math.max(4, value)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Weakest-Gap Next Move Callout */}
+              <div className="rounded-2xl border border-eclaircie/60 bg-eclaircie-soft/45 p-3.5 text-xs text-averse dark:border-eclaircie/40 dark:bg-eclaircie/15 dark:text-foreground">
+                <p className="inline-flex items-center gap-1.5 font-mono text-[0.65rem] font-semibold uppercase tracking-wider">
+                  <Target className="size-3.5" aria-hidden="true" />
+                  Weakest MEDDIC Gap: {activeAudit.weakest_meddic_gap.label} (
+                  {activeAudit.weakest_meddic_gap.completeness}%)
+                </p>
+                <p className="mt-1 font-medium leading-relaxed">
+                  {activeAudit.weakest_meddic_gap.recommendation}
+                </p>
+              </div>
+
+              {/* 3-Horizon Next Actions */}
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                <div className="rounded-2xl border border-border bg-background/60 p-3 text-xs">
+                  <p className="font-mono text-[0.65rem] font-semibold uppercase text-heading">
+                    Next 24-48h
+                  </p>
+                  <ul className="mt-1.5 list-disc space-y-1 pl-4 text-muted-foreground">
+                    {activeAudit.action_horizons.immediate_24_48h.slice(0, 2).map((act) => (
+                      <li key={act}>{act}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="rounded-2xl border border-border bg-background/60 p-3 text-xs">
+                  <p className="font-mono text-[0.65rem] font-semibold uppercase text-heading">
+                    1-2 Weeks
+                  </p>
+                  <ul className="mt-1.5 list-disc space-y-1 pl-4 text-muted-foreground">
+                    {activeAudit.action_horizons.short_term_1_2w.slice(0, 2).map((act) => (
+                      <li key={act}>{act}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="rounded-2xl border border-border bg-background/60 p-3 text-xs">
+                  <p className="font-mono text-[0.65rem] font-semibold uppercase text-heading">
+                    1-3 Months
+                  </p>
+                  <ul className="mt-1.5 list-disc space-y-1 pl-4 text-muted-foreground">
+                    {activeAudit.action_horizons.long_term_1_3m.slice(0, 2).map((act) => (
+                      <li key={act}>{act}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* 10-Section Executive Meeting Prep & 15-Objection Playbook Dossier */}
+      {activeMeetingPrep ? (
+        <section
+          aria-label="Executive Meeting Prep Brief"
+          className="space-y-5 rounded-3xl border border-averse/25 bg-card p-6 shadow-(--shadow-card)"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+            <div>
+              <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
+                <FileText className="size-3.5" aria-hidden="true" />
+                10-SECTION EXECUTIVE MEETING PREP
+              </p>
+              <h2 className="mt-1 text-xl font-semibold text-heading">
+                {activeMeetingPrep.deal_title}
+              </h2>
+              <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                {activeMeetingPrep.deal_value_formatted} · Stage: {activeMeetingPrep.deal_stage} ·{' '}
+                {activeMeetingPrep.model_used}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setMeetingPrepByDeal((prev) => {
+                  const next = { ...prev };
+                  delete next[activeMeetingPrep.deal_id];
+                  return next;
+                });
+              }}
+            >
+              <X className="size-4" aria-hidden="true" />
+              Close Brief
+            </Button>
+          </div>
+
+          {/* Rain Averse Executive Cheat Sheet Banner */}
+          <div className="grid gap-3 rounded-2xl bg-averse p-4 text-xs text-bruine sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <p className="font-mono text-[0.65rem] uppercase text-pousse">Primary Contact</p>
+              <p className="mt-1 font-medium text-blanc">
+                {activeMeetingPrep.cheat_sheet.primary_contact}
+              </p>
+            </div>
+            <div>
+              <p className="font-mono text-[0.65rem] uppercase text-pousse">Call Goal</p>
+              <p className="mt-1 text-bruine">{activeMeetingPrep.cheat_sheet.goal}</p>
+            </div>
+            <div>
+              <p className="font-mono text-[0.65rem] uppercase text-eclaircie">Must-Ask Question</p>
+              <p className="mt-1 text-bruine">{activeMeetingPrep.cheat_sheet.must_ask}</p>
+            </div>
+            <div>
+              <p className="font-mono text-[0.65rem] uppercase text-eclaircie">Primary Landmine</p>
+              <p className="mt-1 text-bruine">{activeMeetingPrep.cheat_sheet.landmine}</p>
+            </div>
+          </div>
+
+          {/* Sections 1 to 6 */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            {/* 1. Company Snapshot */}
+            <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+              <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-heading">
+                01. Company Snapshot
+              </h3>
+              <p className="leading-relaxed text-foreground">
+                {activeMeetingPrep.section_1_company_snapshot.executive_summary}
+              </p>
+              <p className="font-mono text-[0.7rem] text-muted-foreground">
+                Hiring: {activeMeetingPrep.section_1_company_snapshot.hiring_summary}
+              </p>
+            </div>
+
+            {/* 2. Buying Committee Attendee Map */}
+            <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-heading">
+                  02. Buying Committee Attendee Map
+                </h3>
+                <Badge tone="neutral" className="rounded-[6px] font-mono">
+                  Coverage {activeMeetingPrep.section_2_buying_committee.coverage_score}%
+                </Badge>
+              </div>
+              <ul className="space-y-2">
+                {activeMeetingPrep.section_2_buying_committee.attendees.map((att) => (
+                  <li key={att.contact_id} className="rounded-xl border border-border bg-card p-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="font-semibold text-heading">
+                        {att.full_name} ({att.title})
+                      </span>
+                      <span
+                        className={cn(
+                          'rounded-[6px] border px-2 py-0.5 font-mono text-[0.6rem]',
+                          buyingRolePillClasses(att.buying_role),
+                        )}
+                      >
+                        {att.buying_role}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-muted-foreground">Focus: {att.focus_area}</p>
+                    <p className="text-muted-foreground">Style: {att.communication_style}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* 3. BANT / MEDDIC Gaps */}
+            <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+              <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-heading">
+                03. BANT &amp; MEDDIC Gaps (BANT {activeMeetingPrep.section_3_bant_meddic_gaps.bant_total}
+                /100 · MEDDIC {activeMeetingPrep.section_3_bant_meddic_gaps.meddic_overall}%)
+              </h3>
+              <p className="font-medium text-heading">
+                Priority Gap: {activeMeetingPrep.section_3_bant_meddic_gaps.weakest_gap.label} (
+                {activeMeetingPrep.section_3_bant_meddic_gaps.weakest_gap.completeness}%)
+              </p>
+              <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
+                {activeMeetingPrep.section_3_bant_meddic_gaps.gaps_to_validate.map((gap) => (
+                  <li key={gap}>{gap}</li>
+                ))}
+              </ul>
+            </div>
+
+            {/* 4. Business Situation & Trigger Events */}
+            <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+              <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-heading">
+                04. Business Situation &amp; Trigger Events
+              </h3>
+              <p className="text-foreground">
+                {activeMeetingPrep.section_4_business_situation.current_state}
+              </p>
+              <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
+                {activeMeetingPrep.section_4_business_situation.trigger_events.map((ev) => (
+                  <li key={ev}>{ev}</li>
+                ))}
+              </ul>
+            </div>
+
+            {/* 5. 5 Tailored Talking Points */}
+            <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+              <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-heading">
+                05. Five Tailored Talking Points
+              </h3>
+              <ol className="space-y-2">
+                {activeMeetingPrep.section_5_talking_points.map((tp) => (
+                  <li key={tp.step} className="rounded-xl border border-border bg-card p-2.5">
+                    <p className="font-semibold text-heading">
+                      {tp.step}. {tp.title}
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-muted-foreground">{tp.script}</p>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            {/* 6. 8 Discovery Questions */}
+            <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+              <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-heading">
+                06. Eight Discovery Questions
+              </h3>
+              <ol className="space-y-2">
+                {activeMeetingPrep.section_6_discovery_questions.map((dq, idx) => (
+                  <li key={dq.question} className="rounded-xl border border-border bg-card p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[0.65rem] font-semibold uppercase text-ardoise dark:text-pousse">
+                        Q{idx + 1} · {dq.category}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 font-medium text-heading">{dq.question}</p>
+                    <p className="mt-0.5 text-[0.7rem] text-muted-foreground">Intent: {dq.intent}</p>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+
+          {/* 7. Top 5 Objections with Acknowledge / Bridge / Close + Full 15-Objection Matrix */}
+          <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-heading">
+                07. Top 5 Deal Objections (Acknowledge / Bridge / Close)
+              </h3>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-7 px-2.5 text-xs"
+                onClick={() => setShowFullObjectionMatrix((prev) => !prev)}
+              >
+                {showFullObjectionMatrix ? (
+                  <ChevronUp className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="size-3.5" aria-hidden="true" />
+                )}
+                {showFullObjectionMatrix
+                  ? 'Hide 15-Objection Matrix'
+                  : `View Full 15-Objection Matrix (${activeMeetingPrep.all_objections_matrix.length})`}
+              </Button>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              {(showFullObjectionMatrix
+                ? activeMeetingPrep.all_objections_matrix
+                : activeMeetingPrep.section_7_top_objections
+              ).map((obj) => (
+                <div
+                  key={obj.id}
+                  className="space-y-1.5 rounded-2xl border border-border bg-card p-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-semibold text-heading">"{obj.objection}"</span>
+                    <Badge tone="neutral" className="rounded-[6px] font-mono text-[0.65rem]">
+                      {obj.category}
+                    </Badge>
+                  </div>
+                  <p className="text-foreground">
+                    <strong className="font-mono text-[0.65rem] uppercase text-ardoise dark:text-pousse">
+                      Acknowledge:{' '}
+                    </strong>
+                    {obj.acknowledge}
+                  </p>
+                  <p className="text-muted-foreground">
+                    <strong className="font-mono text-[0.65rem] uppercase text-heading">
+                      Bridge:{' '}
+                    </strong>
+                    {obj.bridge}
+                  </p>
+                  <p className="text-foreground">
+                    <strong className="font-mono text-[0.65rem] uppercase text-warning-text">
+                      Close:{' '}
+                    </strong>
+                    {obj.close}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Sections 8, 9, 10 */}
+          <div className="grid gap-4 lg:grid-cols-3">
+            {/* 8. Competitive Landmines */}
+            <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+              <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-heading">
+                08. Competitive Landmines
+              </h3>
+              <ul className="space-y-2">
+                {activeMeetingPrep.section_8_competitive_landmines.map((lm) => (
+                  <li key={lm.landmine} className="rounded-xl border border-border bg-card p-2.5">
+                    <p className="font-semibold text-heading">{lm.landmine}</p>
+                    <p className="mt-0.5 text-danger">Avoid: {lm.trap_to_avoid}</p>
+                    <p className="mt-0.5 text-muted-foreground">Reframe: {lm.reframe}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* 9. Meeting Success Metrics */}
+            <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+              <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-heading">
+                09. Meeting Success Checklist
+              </h3>
+              <ul className="space-y-2">
+                {activeMeetingPrep.section_9_success_metrics.map((metric) => (
+                  <li key={metric} className="flex items-start gap-2">
+                    <CheckCircle2
+                      className="mt-0.5 size-3.5 shrink-0 text-averse dark:text-pousse"
+                      aria-hidden="true"
+                    />
+                    <span className="text-foreground">{metric}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* 10. Proposed Next Steps */}
+            <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+              <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-heading">
+                10. Proposed Next Steps
+              </h3>
+              <div className="space-y-2">
+                <p>
+                  <strong className="text-heading">Strong Interest: </strong>
+                  <span className="text-muted-foreground">
+                    {activeMeetingPrep.section_10_next_steps.strong_interest}
+                  </span>
+                </p>
+                <p>
+                  <strong className="text-heading">Moderate Interest: </strong>
+                  <span className="text-muted-foreground">
+                    {activeMeetingPrep.section_10_next_steps.moderate_interest}
+                  </span>
+                </p>
+                <p>
+                  <strong className="text-heading">Needs Info: </strong>
+                  <span className="text-muted-foreground">
+                    {activeMeetingPrep.section_10_next_steps.needs_more_info}
+                  </span>
+                </p>
+                <p>
+                  <strong className="text-heading">Not a Fit: </strong>
+                  <span className="text-muted-foreground">
+                    {activeMeetingPrep.section_10_next_steps.not_a_fit}
+                  </span>
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+

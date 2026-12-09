@@ -1785,15 +1785,23 @@ export function SignStudioPage() {
                       <p className="mt-0.5 text-xs text-[#E9EEEA]/85">{activeEnvelope.title}</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={`/api/v2/gtm/sign/envelopes/${encodeURIComponent(activeEnvelope.id)}/sealed-pdf`}
+                        download
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#C7DF4E] px-4 text-xs font-bold text-[#16232A] no-underline hover:brightness-95"
+                      >
+                        <Download className="size-3.5" aria-hidden="true" />
+                        Download Sealed PDF
+                      </a>
                       {certQuery.data?.certificate ? (
                         <>
                           <button
                             type="button"
                             onClick={() => downloadCertificateHtml(certQuery.data!.certificate)}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#C7DF4E] px-4 text-xs font-bold text-[#16232A] hover:brightness-95"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3.5 text-xs font-semibold text-white hover:bg-white/20"
                           >
                             <Download className="size-3.5" aria-hidden="true" />
-                            Download Certificate
+                            HTML Certificate
                           </button>
                           <button
                             type="button"
@@ -2045,6 +2053,14 @@ export function SignStudioPage() {
                         </Button>
                       </>
                     ) : null}
+                    <a
+                      href={`/api/v2/gtm/sign/envelopes/${encodeURIComponent(activeEnvelope.id)}/sealed-pdf`}
+                      download
+                      className="inline-flex h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#CCD5D0] bg-white px-4 text-xs font-semibold text-[#16232A] no-underline transition-all hover:bg-[#E9EEEA]"
+                    >
+                      <Download className="size-3.5 shrink-0" aria-hidden="true" />
+                      Download Sealed PDF
+                    </a>
 
                     {!confirmVoidOpen ? (
                       <button
@@ -2105,6 +2121,14 @@ export function SignStudioPage() {
                         </code>
                       ) : null}
                     </div>
+                    <a
+                      href={`/api/v2/gtm/sign/envelopes/${encodeURIComponent(activeEnvelope.id)}/sealed-pdf`}
+                      download
+                      className="inline-flex h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#C7DF4E] px-4 text-xs font-bold text-[#16232A] no-underline shadow-sm transition-all hover:brightness-95"
+                    >
+                      <Download className="size-4 shrink-0" aria-hidden="true" />
+                      Download Sealed PDF
+                    </a>
                     <Button
                       className="w-full"
                       onClick={() => setCanvasTab('certificate')}

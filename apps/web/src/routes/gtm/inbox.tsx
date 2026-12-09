@@ -10,12 +10,15 @@ import {
   CheckCircle2,
   Copy,
   Inbox,
+  Keyboard,
   MailPlus,
+  Search,
   Send,
   ShieldAlert,
   Sparkles,
+  X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GtmCoreStatusBanner } from '@/components/gtm/GtmCoreStatusBanner';
 import { PageHeader } from '@/components/shell/PageHeader';
 import { Badge } from '@/components/ui/badge';
@@ -35,6 +38,8 @@ import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
 import {
   useCreateGtmBooking,
+  useGtmCompanies,
+  useGtmContacts,
   useGtmInboxMessages,
   useGtmInboxThreads,
   useGtmSchedulingPools,
@@ -42,6 +47,114 @@ import {
   useIngestGtmInboxReply,
   useReplyGtmInboxThread,
 } from '@/lib/gtm-v2';
+
+type InboxOperatorName = 'channel' | 'intent' | 'status' | 'from';
+
+interface ParsedInboxOperator {
+  raw: string;
+  name: InboxOperatorName;
+  value: string;
+  exclude: boolean;
+}
+
+interface ParsedInboxSearch {
+  operators: ParsedInboxOperator[];
+  terms: string[];
+}
+
+const INBOX_OPERATOR_NAMES: ReadonlySet<string> = new Set([
+  'channel',
+  'intent',
+  'status',
+  'from',
+]);
+
+const QUICK_INBOX_OPERATORS: readonly { token: string; label: string }[] = [
+  { token: 'channel:linkedin', label: 'channel:linkedin' },
+  { token: 'channel:email', label: 'channel:email' },
+  { token: 'intent:interested', label: 'intent:interested' },
+  { token: 'intent:objection', label: 'intent:objection' },
+  { token: 'status:open', label: 'status:open' },
+  { token: 'from:clara', label: 'from:clara' },
+];
+
+/** Quote-aware search tokenizer supporting name:value and -name:value operators. */
+function tokenizeInboxQuery(input: string): string[] {
+  const tokens: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (const ch of input) {
+    if (/\s/.test(ch) && !inQuotes) {
+      if (current.trim()) tokens.push(current.trim());
+      current = '';
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+      current += ch;
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim()) tokens.push(current.trim());
+  return tokens;
+}
+
+function parseInboxSearchQuery(query: string): ParsedInboxSearch {
+  const tokens = tokenizeInboxQuery(query);
+  const operators: ParsedInboxOperator[] = [];
+  const terms: string[] = [];
+
+  for (const token of tokens) {
+    const exclude = token.startsWith('-') && token.length > 2;
+    const body = exclude ? token.slice(1) : token;
+    const match = /^([a-zA-Z_]+):(.+)$/.exec(body);
+    if (match) {
+      const name = match[1]!.toLowerCase();
+      const rawVal = match[2]!.replace(/^"|"$/g, '').trim().toLowerCase();
+      if (INBOX_OPERATOR_NAMES.has(name) && rawVal) {
+        operators.push({
+          raw: token,
+          name: name as InboxOperatorName,
+          value: rawVal,
+          exclude,
+        });
+        continue;
+      }
+    }
+    const cleanTerm = token.replace(/^"|"$/g, '').trim().toLowerCase();
+    if (cleanTerm) terms.push(cleanTerm);
+  }
+
+  return { operators, terms };
+}
+
+function removeOperatorToken(query: string, rawToken: string): string {
+  const tokens = tokenizeInboxQuery(query);
+  const idx = tokens.findIndex((t) => t.toLowerCase() === rawToken.toLowerCase());
+  if (idx < 0) return query;
+  const next = [...tokens.slice(0, idx), ...tokens.slice(idx + 1)];
+  return next.join(' ');
+}
+
+function toggleOperatorToken(query: string, token: string): string {
+  const tokens = tokenizeInboxQuery(query);
+  const existsIdx = tokens.findIndex((t) => t.toLowerCase() === token.toLowerCase());
+  if (existsIdx >= 0) {
+    return [...tokens.slice(0, existsIdx), ...tokens.slice(existsIdx + 1)].join(' ');
+  }
+  const opPrefix = `${token.split(':')[0]!.toLowerCase()}:`;
+  const withoutSameKind = tokens.filter((t) => !t.toLowerCase().startsWith(opPrefix));
+  return [...withoutSameKind, token].join(' ');
+}
+
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (target.isContentEditable) return true;
+  return Boolean(target.closest('[contenteditable="true"]'));
+}
 
 function resolvePoolBookingUrl(pool?: SchedulingPoolRecord | null): string {
   const origin =
@@ -218,11 +331,17 @@ function formatSuggestedPlaybookLabel(rawId: string): { label: string; isHumaniz
 export default function GtmInboxPage() {
   const { data: me } = useMe();
   const canReadConnections = canActForSection(me?.sections ?? [], 'gtm.connections');
+  const canReadCrm = canActForSection(me?.sections ?? [], 'gtm.crm');
 
   const [intentFilter, setIntentFilter] = useState<string>('');
+  const [operatorQuery, setOperatorQuery] = useState<string>('');
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState<string>('');
   const [bookingUrlOverride, setBookingUrlOverride] = useState<string | null>(null);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const replyTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const threadButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   // Inbound reply logging modal
   const [ingestOpen, setIngestOpen] = useState(false);
@@ -247,6 +366,8 @@ export default function GtmInboxPage() {
   const [bookVideoProvider, setBookVideoProvider] = useState('google_meet');
 
   const threads = useGtmInboxThreads(intentFilter ? { intent: intentFilter } : undefined);
+  const contactsQuery = useGtmContacts({ limit: 200 }, canReadCrm);
+  const companiesQuery = useGtmCompanies({ limit: 200 });
   const schedulingPools = useGtmSchedulingPools(canReadConnections);
   const handleThread = useHandleGtmInboxThread();
   const ingestReply = useIngestGtmInboxReply();
@@ -258,7 +379,73 @@ export default function GtmInboxPage() {
 
   const bookingUrl = bookingUrlOverride ?? defaultBookingUrl;
 
-  const threadList = threads.data ?? [];
+  const contactsById = useMemo(() => {
+    const map = new Map<string, { name: string; email: string; slug: string }>();
+    for (const ct of contactsQuery.data ?? []) {
+      map.set(ct.id, {
+        name: ct.full_name,
+        email: ct.primary_email ?? '',
+        slug: ct.linkedin_slug ?? '',
+      });
+    }
+    return map;
+  }, [contactsQuery.data]);
+
+  const companiesById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const co of companiesQuery.data ?? []) {
+      map.set(co.id, co.custom_name || co.name);
+    }
+    return map;
+  }, [companiesQuery.data]);
+
+  const parsedSearch = useMemo(() => parseInboxSearchQuery(operatorQuery), [operatorQuery]);
+
+  const rawThreadList = threads.data ?? [];
+  const threadList = useMemo(() => {
+    if (parsedSearch.operators.length === 0 && parsedSearch.terms.length === 0) {
+      return rawThreadList;
+    }
+
+    return rawThreadList.filter((thread) => {
+      const contact = thread.contact_id ? contactsById.get(thread.contact_id) : undefined;
+      const companyName = thread.company_id ? (companiesById.get(thread.company_id) ?? '') : '';
+      const senderHaystack = [
+        contact?.name ?? '',
+        contact?.email ?? '',
+        contact?.slug ?? '',
+        companyName,
+        thread.subject ?? '',
+        thread.suggested_reply ?? '',
+      ]
+        .join(' ')
+        .toLowerCase();
+
+      for (const op of parsedSearch.operators) {
+        let matched = false;
+        if (op.name === 'channel') {
+          matched = thread.channel.toLowerCase() === op.value;
+        } else if (op.name === 'intent') {
+          matched = thread.latest_intent.toLowerCase() === op.value;
+        } else if (op.name === 'status') {
+          matched = thread.status.toLowerCase() === op.value;
+        } else if (op.name === 'from') {
+          matched = senderHaystack.includes(op.value);
+        }
+        if (op.exclude ? matched : !matched) return false;
+      }
+
+      if (parsedSearch.terms.length > 0) {
+        const fullHay = `${senderHaystack} ${thread.channel} ${thread.latest_intent} ${thread.status}`.toLowerCase();
+        for (const term of parsedSearch.terms) {
+          if (!fullHay.includes(term)) return false;
+        }
+      }
+
+      return true;
+    });
+  }, [rawThreadList, parsedSearch, contactsById, companiesById]);
+
   const selectedThread: InboxThreadRecord | null = useMemo(() => {
     if (selectedThreadId) {
       const found = threadList.find((t) => t.id === selectedThreadId);
@@ -361,17 +548,86 @@ export default function GtmInboxPage() {
     }
   }
 
-  async function handleMarkHandled(threadId: string) {
-    try {
-      await handleThread.mutateAsync(threadId);
-      toast.success({ title: 'Thread marked as handled' });
-    } catch (err) {
-      toast.error({
-        title: 'Could not mark thread handled',
-        description: err instanceof Error ? err.message : 'Try again.',
-      });
+  const handleMarkHandled = useCallback(
+    async (threadId: string) => {
+      try {
+        await handleThread.mutateAsync(threadId);
+        toast.success({ title: 'Thread marked as handled' });
+      } catch (err) {
+        toast.error({
+          title: 'Could not mark thread handled',
+          description: err instanceof Error ? err.message : 'Try again.',
+        });
+      }
+    },
+    [handleThread],
+  );
+
+  // Keyboard-first triage: j (next), k (prev), e (mark handled), r (focus reply), / (focus search)
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (bookModalOpen || ingestOpen) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isEditableEventTarget(event.target)) return;
+
+      const key = event.key.toLowerCase();
+
+      if (key === '/') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (threadList.length === 0) return;
+
+      const currentIdx = selectedThread
+        ? threadList.findIndex((t) => t.id === selectedThread.id)
+        : 0;
+
+      if (key === 'j') {
+        event.preventDefault();
+        const nextIdx = currentIdx < threadList.length - 1 ? currentIdx + 1 : 0;
+        const nextThread = threadList[nextIdx];
+        if (nextThread) {
+          setSelectedThreadId(nextThread.id);
+          setReplyDraft(nextThread.suggested_reply);
+          threadButtonRefs.current.get(nextThread.id)?.scrollIntoView({ block: 'nearest' });
+        }
+        return;
+      }
+
+      if (key === 'k') {
+        event.preventDefault();
+        const prevIdx = currentIdx > 0 ? currentIdx - 1 : threadList.length - 1;
+        const prevThread = threadList[prevIdx];
+        if (prevThread) {
+          setSelectedThreadId(prevThread.id);
+          setReplyDraft(prevThread.suggested_reply);
+          threadButtonRefs.current.get(prevThread.id)?.scrollIntoView({ block: 'nearest' });
+        }
+        return;
+      }
+
+      if (key === 'e' && selectedThread && selectedThread.status !== 'handled') {
+        event.preventDefault();
+        void handleMarkHandled(selectedThread.id);
+        const nextCandidate = threadList[currentIdx + 1] ?? threadList[currentIdx - 1];
+        if (nextCandidate && nextCandidate.id !== selectedThread.id) {
+          setSelectedThreadId(nextCandidate.id);
+          setReplyDraft(nextCandidate.suggested_reply);
+        }
+        return;
+      }
+
+      if (key === 'r' && selectedThread) {
+        event.preventDefault();
+        replyTextareaRef.current?.focus();
+      }
     }
-  }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [bookModalOpen, ingestOpen, threadList, selectedThread, handleMarkHandled]);
 
   async function handleIngestReply() {
     if (!ingestSender.trim() || !ingestBody.trim()) return;
@@ -421,6 +677,128 @@ export default function GtmInboxPage() {
 
       <GtmCoreStatusBanner errors={[threads.error, messages.error]} />
 
+      {/* Search Operators Bar + Live Operator Chips + Keyboard Shortcut Legend */}
+      <div className="space-y-2.5 rounded-2xl border border-border bg-card p-3.5 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[240px] flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-ardoise dark:text-muted-foreground"
+              aria-hidden="true"
+            />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={operatorQuery}
+              onChange={(e) => setOperatorQuery(e.target.value)}
+              placeholder="Filter with operators: channel:linkedin intent:interested status:open from:clara"
+              aria-label="Search inbox with operators"
+              className="h-9 w-full rounded-xl border border-border bg-bruine/35 pl-9 pr-8 font-mono text-xs text-foreground placeholder:font-sans placeholder:text-ardoise focus:border-averse focus:bg-card focus:outline-none dark:bg-muted/40 dark:placeholder:text-muted-foreground"
+            />
+            {operatorQuery ? (
+              <button
+                type="button"
+                onClick={() => setOperatorQuery('')}
+                aria-label="Clear search operators"
+                className="absolute right-2 top-1/2 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-ardoise hover:bg-bruine hover:text-heading"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+
+          {/* Sleek Keyboard Triage Legend */}
+          <div
+            aria-label="Keyboard triage shortcuts"
+            className="hidden flex-wrap items-center gap-2 rounded-xl border border-border bg-bruine/45 px-3 py-1.5 font-mono text-[10px] text-ardoise lg:inline-flex dark:bg-muted/50 dark:text-muted-foreground"
+          >
+            <Keyboard className="size-3.5 text-averse dark:text-pousse" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1">
+              <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-semibold text-heading">
+                j
+              </kbd>
+              <span>Next</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-semibold text-heading">
+                k
+              </kbd>
+              <span>Prev</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-semibold text-heading">
+                e
+              </kbd>
+              <span>Handled</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-semibold text-heading">
+                r
+              </kbd>
+              <span>Reply</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-semibold text-heading">
+                /
+              </kbd>
+              <span>Filter</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Live Parsed Operator Pills + Quick Insert Operators */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {parsedSearch.operators.map((op, idx) => (
+            <span
+              key={`${op.raw}-${idx}`}
+              className="inline-flex items-center gap-1 rounded-full bg-averse px-2.5 py-0.5 font-mono text-[11px] font-semibold text-pousse dark:bg-pousse dark:text-averse"
+            >
+              <span>
+                {op.exclude ? '-' : ''}
+                {op.name}:{op.value}
+              </span>
+              <button
+                type="button"
+                onClick={() => setOperatorQuery((prev) => removeOperatorToken(prev, op.raw))}
+                aria-label={`Remove ${op.raw} filter`}
+                className="inline-flex size-3.5 items-center justify-center rounded-full hover:opacity-75"
+              >
+                <X className="size-2.5" aria-hidden="true" />
+              </button>
+            </span>
+          ))}
+
+          {parsedSearch.operators.length > 0 ? (
+            <span className="mx-0.5 text-xs text-border" aria-hidden="true">
+              |
+            </span>
+          ) : null}
+
+          <span className="font-mono text-[10px] uppercase tracking-wider text-ardoise dark:text-muted-foreground">
+            Operators:
+          </span>
+          {QUICK_INBOX_OPERATORS.map((preset) => {
+            const active = parsedSearch.operators.some(
+              (op) => `${op.name}:${op.value}` === preset.token && !op.exclude,
+            );
+            return (
+              <button
+                key={preset.token}
+                type="button"
+                onClick={() => setOperatorQuery((prev) => toggleOperatorToken(prev, preset.token))}
+                className={cn(
+                  'rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium transition-colors',
+                  active
+                    ? 'border-pousse bg-pousse-soft text-averse font-semibold'
+                    : 'border-border bg-bruine/45 text-ardoise hover:border-averse/45 hover:text-heading dark:bg-muted/45 dark:text-muted-foreground',
+                )}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Buyer Intent Filter Bar */}
       <div
         className="flex flex-wrap items-center gap-1.5"
@@ -454,17 +832,26 @@ export default function GtmInboxPage() {
           {threadList.length === 0 ? (
             <EmptyState
               icon={Inbox}
-              title="No replies yet"
-              description="Email and LinkedIn prospect replies appear here automatically, grouped by buyer intent."
+              title={operatorQuery ? 'No matching replies' : 'No replies yet'}
+              description={
+                operatorQuery
+                  ? 'Clear one or more search operators to see all prospect conversations.'
+                  : 'Email and LinkedIn prospect replies appear here automatically, grouped by buyer intent.'
+              }
               className="py-10"
             />
           ) : (
             threadList.map((thread) => {
               const active = selectedThread?.id === thread.id;
               const badge = intentBadgeInfo(thread.latest_intent);
+              const linkedContact = thread.contact_id ? contactsById.get(thread.contact_id) : undefined;
               return (
                 <button
                   key={thread.id}
+                  ref={(el) => {
+                    if (el) threadButtonRefs.current.set(thread.id, el);
+                    else threadButtonRefs.current.delete(thread.id);
+                  }}
                   type="button"
                   onClick={() => {
                     setSelectedThreadId(thread.id);
@@ -498,6 +885,11 @@ export default function GtmInboxPage() {
                   <p className="mt-1.5 truncate text-sm font-semibold text-heading">
                     {thread.subject || '(No subject)'}
                   </p>
+                  {linkedContact?.name ? (
+                    <p className="mt-0.5 truncate text-[11px] font-medium text-ardoise dark:text-muted-foreground">
+                      {linkedContact.name}
+                    </p>
+                  ) : null}
                   <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                     <span className="capitalize">{thread.status}</span>
                     <time
@@ -705,6 +1097,7 @@ export default function GtmInboxPage() {
                     </div>
                   </div>
                   <textarea
+                    ref={replyTextareaRef}
                     aria-label="Suggested reply editor"
                     rows={3}
                     value={activeReplyText}

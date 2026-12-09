@@ -10,11 +10,14 @@ import {
   ExternalLink,
   Globe,
   Loader2,
+  RefreshCw,
   ShieldCheck,
+  Timer,
   Users,
   Video,
+  XCircle,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { Lockup } from '@/components/brand/Logo';
 import { toast } from '@/components/ui/toast';
@@ -132,6 +135,12 @@ interface NormalizedPool {
 interface RawBookingConfirmation {
   id?: string;
   ics?: string;
+  ics_url?: string;
+  manage_token?: string;
+  calendar_links?: {
+    google?: string;
+    outlook?: string;
+  };
   google_calendar_url?: string;
   outlook_calendar_url?: string;
   video_url?: string;
@@ -146,6 +155,8 @@ interface RawBookingConfirmation {
     start_time?: string;
     end_time?: string;
     host_user_id?: string;
+    host_display_name?: string;
+    status?: string;
     video_url?: string;
     meeting_url?: string;
     attendee_name?: string;
@@ -153,20 +164,44 @@ interface RawBookingConfirmation {
   };
 }
 
+interface ActiveSlotHold {
+  holdId: string;
+  holdToken: string;
+  startAt: string;
+  expiresAtMs: number;
+}
+
 interface BookingConfirmation {
   id: string;
   title: string;
   startTime: string;
   endTime: string;
+  status: 'confirmed' | 'cancelled';
   hostLabel: string | null;
   videoUrl: string | null;
   videoProvider: VideoProvider;
   timezone: string;
   attendeeName: string;
   attendeeEmail: string;
+  manageToken: string | null;
+  icsUrl: string | null;
   ics: string;
   googleCalendarUrl: string | null;
   outlookCalendarUrl: string | null;
+}
+
+function formatHoldCountdown(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+function createGuestHoldToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `hold_${crypto.randomUUID().replace(/-/g, '')}`;
+  }
+  return `hold_${Date.now().toString(36)}`;
 }
 
 function detectUserTimeZone(): string {
@@ -417,29 +452,34 @@ function triggerIcsDownload(icsContent: string, slug: string): void {
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
+async function readApiErrorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const payload = (await response.json()) as {
+      error?: string | { message?: string };
+    };
+    if (typeof payload.error === 'string' && payload.error.trim()) return payload.error;
+    if (payload.error && typeof payload.error === 'object' && typeof payload.error.message === 'string') {
+      return payload.error.message;
+    }
+  } catch {
+    // keep fallback
+  }
+  return fallback;
+}
+
 async function fetchPublicBookingPool(
   slug: string,
+  holdToken?: string | null,
   signal?: AbortSignal,
 ): Promise<NormalizedPool> {
-  const response = await fetch(`/api/public/book/${encodeURIComponent(slug)}`, {
+  const qs = holdToken ? `?hold_token=${encodeURIComponent(holdToken)}` : '';
+  const response = await fetch(`/api/public/book/${encodeURIComponent(slug)}${qs}`, {
     method: 'GET',
     headers: { Accept: 'application/json' },
     signal: signal ?? null,
   });
   if (!response.ok) {
-    let message = 'This booking page could not be found.';
-    try {
-      const payload = (await response.json()) as {
-        error?: string | { message?: string };
-      };
-      if (typeof payload.error === 'string') message = payload.error;
-      else if (payload.error && typeof payload.error.message === 'string') {
-        message = payload.error.message;
-      }
-    } catch {
-      // keep default message
-    }
-    throw new Error(message);
+    throw new Error(await readApiErrorMessage(response, 'This booking page could not be found.'));
   }
   const raw = (await response.json()) as RawPoolPayload;
   return normalizePoolPayload(raw, slug);
@@ -453,6 +493,7 @@ export default function PublicBookingPage() {
     return Array.from(new Set(list));
   }, [detectedTz]);
 
+  const clientHoldTokenRef = useRef<string>(createGuestHoldToken());
   const [timezone, setTimezone] = useState<string>(detectedTz);
   const [videoProvider, setVideoProvider] = useState<VideoProvider>('google_meet');
   const [selectedDateKey, setSelectedDateKey] = useState<string>('');
@@ -462,9 +503,21 @@ export default function PublicBookingPage() {
   const [notes, setNotes] = useState('');
   const [confirmation, setConfirmation] = useState<BookingConfirmation | null>(null);
 
+  // Temporary 5-minute slot hold state
+  const [activeHold, setActiveHold] = useState<ActiveSlotHold | null>(null);
+  const [holdRemainingSec, setHoldRemainingSec] = useState<number>(0);
+  const [holdPending, setHoldPending] = useState<boolean>(false);
+
+  // Self-serve Reschedule & Cancel state
+  const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const [rescheduleDateKey, setRescheduleDateKey] = useState('');
+  const [rescheduleSlotId, setRescheduleSlotId] = useState('');
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+
   const poolQuery = useQuery({
     queryKey: ['public-booking-pool', slug],
-    queryFn: ({ signal }) => fetchPublicBookingPool(slug, signal),
+    queryFn: ({ signal }) => fetchPublicBookingPool(slug, clientHoldTokenRef.current, signal),
     retry: false,
   });
 
@@ -477,6 +530,82 @@ export default function PublicBookingPage() {
       document.title = previousTitle;
     };
   }, [pool?.name]);
+
+  // Live 1-second countdown for active temporary slot hold
+  useEffect(() => {
+    if (!activeHold) {
+      setHoldRemainingSec(0);
+      return;
+    }
+    const syncRemaining = () => {
+      const remaining = Math.max(0, Math.ceil((activeHold.expiresAtMs - Date.now()) / 1000));
+      setHoldRemainingSec(remaining);
+      if (remaining <= 0) {
+        setActiveHold(null);
+      }
+    };
+    syncRemaining();
+    const timer = window.setInterval(syncRemaining, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeHold]);
+
+  const acquireHoldForSlot = useCallback(
+    async (slot: NormalizedSlot) => {
+      setHoldPending(true);
+      try {
+        const response = await fetch(`/api/public/book/${encodeURIComponent(slug)}/hold`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-Vision-Request': '1',
+          },
+          body: JSON.stringify({
+            start_at: slot.startTime,
+            holder_token: clientHoldTokenRef.current,
+          }),
+        });
+        if (response.status === 409) {
+          const msg = await readApiErrorMessage(
+            response,
+            'This slot was just reserved. Refreshing open times.',
+          );
+          setActiveHold(null);
+          toast.error({ title: 'Slot no longer open', description: msg });
+          void poolQuery.refetch();
+          return;
+        }
+        if (!response.ok) {
+          return;
+        }
+        const data = (await response.json()) as {
+          hold_id?: string;
+          hold_token?: string;
+          start_at?: string;
+          expires_at?: string;
+          expires_in_seconds?: number;
+        };
+        const token = data.hold_token ?? clientHoldTokenRef.current;
+        clientHoldTokenRef.current = token;
+        const expiresAtMs =
+          data.expires_at && Number.isFinite(Date.parse(data.expires_at))
+            ? Date.parse(data.expires_at)
+            : Date.now() + (data.expires_in_seconds ?? 300) * 1000;
+        setActiveHold({
+          holdId: data.hold_id ?? `hld_${Date.now()}`,
+          holdToken: token,
+          startAt: data.start_at ?? slot.startTime,
+          expiresAtMs,
+        });
+        setHoldRemainingSec(Math.max(1, Math.ceil((expiresAtMs - Date.now()) / 1000)));
+      } catch {
+        // Non-fatal: user can still submit directly if hold endpoint is unreachable.
+      } finally {
+        setHoldPending(false);
+      }
+    },
+    [slug, poolQuery],
+  );
 
   const groupedDates = useMemo(() => {
     const groups = new Map<
@@ -530,8 +659,95 @@ export default function PublicBookingPage() {
     [pool?.slots, selectedSlotId],
   );
 
+  const rescheduleDay = useMemo(
+    () => groupedDates.find((g) => g.dateKey === rescheduleDateKey) ?? groupedDates[0] ?? null,
+    [groupedDates, rescheduleDateKey],
+  );
+
+  const selectedRescheduleSlot = useMemo(
+    () => (pool?.slots ?? []).find((s) => s.id === rescheduleSlotId) ?? null,
+    [pool?.slots, rescheduleSlotId],
+  );
+
+  function handleSelectSlot(slot: NormalizedSlot) {
+    setSelectedSlotId(slot.id);
+    void acquireHoldForSlot(slot);
+  }
+
+  function applyConfirmationPayload(
+    res: RawBookingConfirmation,
+    fallbackSlot: { startTime: string; endTime: string; hostUserId?: string | null },
+    prev?: BookingConfirmation | null,
+  ): BookingConfirmation {
+    const bookingId = res.booking?.id ?? res.id ?? prev?.id ?? `bk_${Date.now()}`;
+    const startTime = res.booking?.start_time ?? res.start_time ?? fallbackSlot.startTime;
+    const endTime = res.booking?.end_time ?? res.end_time ?? fallbackSlot.endTime;
+    const title = res.booking?.title ?? prev?.title ?? pool?.name ?? 'Elephant Discovery Call';
+    const videoUrl =
+      safeExternalUrl(
+        res.booking?.video_url ?? res.booking?.meeting_url ?? res.video_url ?? res.meeting_url,
+      ) ?? prev?.videoUrl ?? null;
+    const rawHost =
+      res.host_name ??
+      res.booking?.host_display_name ??
+      res.booking?.host_user_id ??
+      res.host_user_id ??
+      fallbackSlot.hostUserId ??
+      prev?.hostLabel ??
+      null;
+    const hostLabel = rawHost
+      ? rawHost.includes('@')
+        ? `${humanizeEmail(rawHost)} (${rawHost})`
+        : rawHost
+      : null;
+    const finalAttendeeName = prev?.attendeeName ?? attendeeName.trim();
+    const finalAttendeeEmail = prev?.attendeeEmail ?? attendeeEmail.trim();
+    const ics =
+      typeof res.ics === 'string' && res.ics.trim().length > 0
+        ? res.ics
+        : buildFallbackIcs({
+            id: bookingId,
+            title,
+            startTime,
+            endTime,
+            videoUrl,
+            attendeeEmail: finalAttendeeEmail,
+          });
+    const googleUrl = safeExternalUrl(res.calendar_links?.google ?? res.google_calendar_url);
+    const outlookUrl = safeExternalUrl(res.calendar_links?.outlook ?? res.outlook_calendar_url);
+    const icsUrl =
+      typeof res.ics_url === 'string' && res.ics_url.startsWith('/api/public/book/')
+        ? res.ics_url
+        : prev?.icsUrl ?? null;
+    const manageToken =
+      typeof res.manage_token === 'string' && res.manage_token.trim().length > 0
+        ? res.manage_token.trim()
+        : prev?.manageToken ?? null;
+
+    return {
+      id: bookingId,
+      title,
+      startTime,
+      endTime,
+      status: res.booking?.status === 'cancelled' ? 'cancelled' : 'confirmed',
+      hostLabel,
+      videoUrl,
+      videoProvider: prev?.videoProvider ?? videoProvider,
+      timezone,
+      attendeeName: finalAttendeeName,
+      attendeeEmail: finalAttendeeEmail,
+      manageToken,
+      icsUrl,
+      ics,
+      googleCalendarUrl: googleUrl,
+      outlookCalendarUrl: outlookUrl,
+    };
+  }
+
   const confirmMutation = useMutation({
     mutationFn: async (slot: NormalizedSlot) => {
+      const holdTokenForSlot =
+        activeHold && activeHold.startAt === slot.startTime ? activeHold.holdToken : undefined;
       const response = await fetch(`/api/public/book/${encodeURIComponent(slug)}`, {
         method: 'POST',
         headers: {
@@ -550,66 +766,25 @@ export default function PublicBookingPage() {
           timezone,
           video_provider: videoProvider,
           conferencing: videoProvider,
+          hold_token: holdTokenForSlot,
         }),
       });
       if (!response.ok) {
-        let message = 'Could not confirm this slot. Choose another time and try again.';
-        try {
-          const errPayload = (await response.json()) as {
-            error?: string | { message?: string };
-          };
-          if (typeof errPayload.error === 'string') message = errPayload.error;
-          else if (errPayload.error && typeof errPayload.error.message === 'string') {
-            message = errPayload.error.message;
-          }
-        } catch {
-          // keep fallback message
-        }
-        throw new Error(message);
+        throw new Error(
+          await readApiErrorMessage(
+            response,
+            'Could not confirm this slot. Choose another time and try again.',
+          ),
+        );
       }
       return (await response.json()) as RawBookingConfirmation;
     },
     onSuccess: (res, slot) => {
-      const bookingId = res.booking?.id ?? res.id ?? `bk_${Date.now()}`;
-      const startTime = res.booking?.start_time ?? res.start_time ?? slot.startTime;
-      const endTime = res.booking?.end_time ?? res.end_time ?? slot.endTime;
-      const title = res.booking?.title ?? pool?.name ?? 'Elephant Discovery Call';
-      const videoUrl = safeExternalUrl(
-        res.booking?.video_url ?? res.booking?.meeting_url ?? res.video_url ?? res.meeting_url,
-      );
-      const rawHost = res.host_name ?? res.booking?.host_user_id ?? res.host_user_id ?? slot.hostUserId;
-      const hostLabel = rawHost
-        ? rawHost.includes('@')
-          ? `${humanizeEmail(rawHost)} (${rawHost})`
-          : rawHost
-        : null;
-      const ics =
-        typeof res.ics === 'string' && res.ics.trim().length > 0
-          ? res.ics
-          : buildFallbackIcs({
-              id: bookingId,
-              title,
-              startTime,
-              endTime,
-              videoUrl,
-              attendeeEmail: attendeeEmail.trim(),
-            });
-
-      setConfirmation({
-        id: bookingId,
-        title,
-        startTime,
-        endTime,
-        hostLabel,
-        videoUrl,
-        videoProvider,
-        timezone,
-        attendeeName: attendeeName.trim(),
-        attendeeEmail: attendeeEmail.trim(),
-        ics,
-        googleCalendarUrl: safeExternalUrl(res.google_calendar_url),
-        outlookCalendarUrl: safeExternalUrl(res.outlook_calendar_url),
-      });
+      setActiveHold(null);
+      setConfirmation(applyConfirmationPayload(res, slot));
+      setRescheduleOpen(false);
+      setCancelConfirmOpen(false);
+      void poolQuery.refetch();
       toast.success({
         title: 'Booking confirmed',
         description: 'Your calendar invite and video room link are ready.',
@@ -619,6 +794,98 @@ export default function PublicBookingPage() {
       toast.error({
         title: 'Booking could not be confirmed',
         description: err instanceof Error ? err.message : 'Please try another time slot.',
+      });
+    },
+  });
+
+  const rescheduleMutation = useMutation({
+    mutationFn: async (slot: NormalizedSlot) => {
+      if (!confirmation?.manageToken) {
+        throw new Error('Missing booking manage token for rescheduling.');
+      }
+      const response = await fetch(
+        `/api/public/book/${encodeURIComponent(slug)}/bookings/${encodeURIComponent(confirmation.id)}/reschedule`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-Vision-Request': '1',
+          },
+          body: JSON.stringify({
+            manage_token: confirmation.manageToken,
+            new_start_at: slot.startTime,
+            timezone,
+          }),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await readApiErrorMessage(response, 'Could not reschedule this booking right now.'),
+        );
+      }
+      return (await response.json()) as RawBookingConfirmation;
+    },
+    onSuccess: (res, slot) => {
+      setConfirmation((prev) => applyConfirmationPayload(res, slot, prev));
+      setRescheduleOpen(false);
+      setRescheduleSlotId('');
+      void poolQuery.refetch();
+      toast.success({
+        title: 'Booking rescheduled',
+        description: 'Your updated calendar invite and links are ready.',
+      });
+    },
+    onError: (err) => {
+      toast.error({
+        title: 'Reschedule failed',
+        description: err instanceof Error ? err.message : 'Please choose another slot.',
+      });
+    },
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: async () => {
+      if (!confirmation?.manageToken) {
+        throw new Error('Missing booking manage token for cancellation.');
+      }
+      const response = await fetch(
+        `/api/public/book/${encodeURIComponent(slug)}/bookings/${encodeURIComponent(confirmation.id)}/cancel`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-Vision-Request': '1',
+          },
+          body: JSON.stringify({
+            manage_token: confirmation.manageToken,
+            reason: cancelReason.trim() || undefined,
+          }),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await readApiErrorMessage(response, 'Could not cancel this booking right now.'),
+        );
+      }
+      return (await response.json()) as { ok?: boolean; status?: string };
+    },
+    onSuccess: () => {
+      setConfirmation((prev) => (prev ? { ...prev, status: 'cancelled' } : prev));
+      setCancelConfirmOpen(false);
+      setRescheduleOpen(false);
+      setCancelReason('');
+      void poolQuery.refetch();
+      toast.success({
+        title: 'Booking cancelled',
+        description: 'This time slot has been released back to the calendar.',
+      });
+    },
+    onError: (err) => {
+      toast.error({
+        title: 'Cancellation failed',
+        description: err instanceof Error ? err.message : 'Please try again.',
       });
     },
   });
@@ -638,8 +905,26 @@ export default function PublicBookingPage() {
     }
   }
 
+  function handleOpenReschedule() {
+    setCancelConfirmOpen(false);
+    setRescheduleOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        void poolQuery.refetch();
+        if (groupedDates.length > 0) {
+          setRescheduleDateKey(groupedDates[0]!.dateKey);
+          setRescheduleSlotId(groupedDates[0]!.slots[0]?.id ?? '');
+        }
+      }
+      return next;
+    });
+  }
+
   const canSubmit = Boolean(
     selectedSlot && attendeeName.trim() && attendeeEmail.trim() && !confirmMutation.isPending,
+  );
+  const currentSlotHeld = Boolean(
+    selectedSlot && activeHold && activeHold.startAt === selectedSlot.startTime && holdRemainingSec > 0,
   );
 
   return (
@@ -827,23 +1112,44 @@ export default function PublicBookingPage() {
             <section className="bg-card p-7 sm:p-8">
               {confirmation ? (
                 <div className="grid gap-6" aria-live="polite">
-                  <div className="flex items-start gap-3.5 rounded-2xl bg-pousse p-5 text-averse">
-                    <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-averse text-pousse">
-                      <Check className="size-5 stroke-[2.5]" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-averse/75">
-                        Confirmed
-                      </p>
-                      <h2 className="font-display text-2xl font-bold tracking-tight text-averse">
-                        Booking confirmed
-                      </h2>
-                      <p className="mt-1 text-sm text-averse/85">
-                        We reserved your {pool.durationMinutes}-minute session for{' '}
-                        <strong>{confirmation.attendeeName}</strong> ({confirmation.attendeeEmail}).
-                      </p>
+                  {confirmation.status === 'cancelled' ? (
+                    <div className="flex items-start gap-3.5 rounded-2xl border border-border bg-bruine/70 p-5 text-heading dark:bg-muted/50">
+                      <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-averse text-white">
+                        <XCircle className="size-5" aria-hidden="true" />
+                      </span>
+                      <div>
+                        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+                          Cancelled
+                        </p>
+                        <h2 className="font-display text-2xl font-bold tracking-tight text-heading">
+                          Booking cancelled
+                        </h2>
+                        <p className="mt-1 text-sm text-ardoise dark:text-muted-foreground">
+                          Your {pool.durationMinutes}-minute session for{' '}
+                          <strong>{confirmation.attendeeName}</strong> has been released. You can
+                          pick a new slot anytime.
+                        </p>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="flex items-start gap-3.5 rounded-2xl bg-pousse p-5 text-averse">
+                      <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-averse text-pousse">
+                        <Check className="size-5 stroke-[2.5]" aria-hidden="true" />
+                      </span>
+                      <div>
+                        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-averse/75">
+                          Confirmed
+                        </p>
+                        <h2 className="font-display text-2xl font-bold tracking-tight text-averse">
+                          Booking confirmed
+                        </h2>
+                        <p className="mt-1 text-sm text-averse/85">
+                          We reserved your {pool.durationMinutes}-minute session for{' '}
+                          <strong>{confirmation.attendeeName}</strong> ({confirmation.attendeeEmail}).
+                        </p>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="grid gap-3 rounded-2xl border border-border bg-bruine/45 p-5 text-sm dark:bg-muted/35">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -905,51 +1211,213 @@ export default function PublicBookingPage() {
                     </div>
                   </div>
 
-                  {/* Calendar Download & Direct Add Actions */}
-                  <div className="grid gap-3">
-                    <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
-                      Add to your calendar
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => triggerIcsDownload(confirmation.ics, pool.slug)}
-                        className="inline-flex h-10 items-center gap-2 rounded-full bg-averse px-5 text-sm font-semibold text-white transition-colors hover:bg-averse-mid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:bg-pousse dark:text-averse"
-                      >
-                        <Download className="size-4" aria-hidden="true" />
-                        <span>Download .ics Invite</span>
-                      </button>
+                  {confirmation.status === 'confirmed' ? (
+                    <>
+                      {/* Calendar Download & Direct Add Actions */}
+                      <div className="grid gap-3">
+                        <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+                          Add to your calendar
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => triggerIcsDownload(confirmation.ics, pool.slug)}
+                            className="inline-flex h-10 items-center gap-2 rounded-full bg-averse px-5 text-sm font-semibold text-white transition-colors hover:bg-averse-mid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:bg-pousse dark:text-averse"
+                          >
+                            <Download className="size-4" aria-hidden="true" />
+                            <span>Download .ics Invite</span>
+                          </button>
 
-                      {confirmation.googleCalendarUrl ? (
-                        <a
-                          href={confirmation.googleCalendarUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex h-10 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-                        >
-                          <CalendarPlus className="size-4 text-ardoise dark:text-pousse" aria-hidden="true" />
-                          <span>Add to Google Calendar</span>
-                        </a>
-                      ) : null}
+                          {confirmation.googleCalendarUrl ? (
+                            <a
+                              href={confirmation.googleCalendarUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex h-10 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                            >
+                              <CalendarPlus className="size-4 text-ardoise dark:text-pousse" aria-hidden="true" />
+                              <span>Add to Google Calendar</span>
+                            </a>
+                          ) : null}
 
-                      {confirmation.outlookCalendarUrl ? (
-                        <a
-                          href={confirmation.outlookCalendarUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex h-10 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-                        >
-                          <Calendar className="size-4 text-ardoise dark:text-pousse" aria-hidden="true" />
-                          <span>Add to Outlook / Teams</span>
-                        </a>
+                          {confirmation.outlookCalendarUrl ? (
+                            <a
+                              href={confirmation.outlookCalendarUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex h-10 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                            >
+                              <Calendar className="size-4 text-ardoise dark:text-pousse" aria-hidden="true" />
+                              <span>Add to Outlook / Teams</span>
+                            </a>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {/* Guest Self-Serve Reschedule & Cancel Actions (HMAC Manage Token) */}
+                      {confirmation.manageToken ? (
+                        <div className="grid gap-3 border-t border-border pt-5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+                              Manage this booking
+                            </p>
+                            <span className="font-mono text-[10px] text-ardoise dark:text-muted-foreground">
+                              Signed guest session · 2h reschedule notice
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={handleOpenReschedule}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-bruine/55 px-4 text-xs font-semibold text-heading transition-colors hover:border-averse hover:bg-bruine dark:bg-muted/60"
+                            >
+                              <RefreshCw className="size-3.5" aria-hidden="true" />
+                              <span>{rescheduleOpen ? 'Close Reschedule' : 'Reschedule Booking'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRescheduleOpen(false);
+                                setCancelConfirmOpen((prev) => !prev);
+                              }}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-xs font-semibold text-ardoise transition-colors hover:border-danger hover:text-danger dark:text-muted-foreground"
+                            >
+                              <XCircle className="size-3.5" aria-hidden="true" />
+                              <span>Cancel Booking</span>
+                            </button>
+                          </div>
+
+                          {rescheduleOpen ? (
+                            <div className="grid gap-3 rounded-2xl border border-border bg-bruine/35 p-4 dark:bg-muted/30">
+                              <p className="text-xs font-semibold text-heading">
+                                Choose a new time ({timezone})
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {groupedDates.map((group) => {
+                                  const active = rescheduleDay?.dateKey === group.dateKey;
+                                  return (
+                                    <button
+                                      key={group.dateKey}
+                                      type="button"
+                                      onClick={() => {
+                                        setRescheduleDateKey(group.dateKey);
+                                        setRescheduleSlotId(group.slots[0]?.id ?? '');
+                                      }}
+                                      className={cn(
+                                        'rounded-full border px-3 py-1 font-mono text-[11px] font-semibold transition-colors',
+                                        active
+                                          ? 'border-averse bg-averse text-white dark:border-pousse dark:bg-pousse dark:text-averse'
+                                          : 'border-border bg-card text-foreground hover:border-averse/45',
+                                      )}
+                                    >
+                                      {group.weekday} {group.day} {group.month}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              {rescheduleDay ? (
+                                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
+                                  {rescheduleDay.slots.map((slot) => {
+                                    const active = selectedRescheduleSlot?.id === slot.id;
+                                    return (
+                                      <button
+                                        key={slot.id}
+                                        type="button"
+                                        onClick={() => setRescheduleSlotId(slot.id)}
+                                        className={cn(
+                                          'inline-flex h-8 items-center justify-center rounded-lg border font-mono text-[11px] font-semibold tabular-nums transition-colors',
+                                          active
+                                            ? 'border-averse bg-averse text-pousse dark:border-pousse dark:bg-pousse dark:text-averse'
+                                            : 'border-border bg-card text-heading hover:border-averse/50',
+                                        )}
+                                      >
+                                        {formatTimeLabel(slot.startTime, timezone)}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              ) : null}
+                              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setRescheduleOpen(false)}
+                                  className="h-8 rounded-full px-3 text-xs font-medium text-ardoise hover:text-heading dark:text-muted-foreground"
+                                >
+                                  Keep original time
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!selectedRescheduleSlot || rescheduleMutation.isPending}
+                                  onClick={() => {
+                                    if (selectedRescheduleSlot) {
+                                      rescheduleMutation.mutate(selectedRescheduleSlot);
+                                    }
+                                  }}
+                                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-pousse px-4 text-xs font-semibold text-averse transition-opacity hover:opacity-90 disabled:opacity-50"
+                                >
+                                  {rescheduleMutation.isPending ? (
+                                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                                  ) : (
+                                    <Check className="size-3.5" aria-hidden="true" />
+                                  )}
+                                  <span>Confirm New Time</span>
+                                </button>
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {cancelConfirmOpen ? (
+                            <div className="grid gap-3 rounded-2xl border border-danger/30 bg-danger-soft/35 p-4">
+                              <p className="text-xs font-semibold text-heading">
+                                Release this reserved time slot?
+                              </p>
+                              <input
+                                type="text"
+                                value={cancelReason}
+                                onChange={(e) => setCancelReason(e.target.value)}
+                                placeholder="Optional note for your host (e.g. conflict came up)"
+                                className="h-9 rounded-xl border border-border bg-card px-3 text-xs text-foreground placeholder:text-ardoise/70"
+                              />
+                              <div className="flex flex-wrap items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setCancelConfirmOpen(false)}
+                                  className="h-8 rounded-full px-3 text-xs font-medium text-ardoise hover:text-heading"
+                                >
+                                  Keep booking
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={cancelMutation.isPending}
+                                  onClick={() => cancelMutation.mutate()}
+                                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-averse px-4 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                                >
+                                  {cancelMutation.isPending ? (
+                                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                                  ) : (
+                                    <XCircle className="size-3.5" aria-hidden="true" />
+                                  )}
+                                  <span>Confirm Cancellation</span>
+                                </button>
+                              </div>
+                            </div>
+                          ) : null}
+                        </div>
                       ) : null}
-                    </div>
-                  </div>
+                    </>
+                  ) : null}
 
                   <div className="border-t border-border pt-4">
                     <button
                       type="button"
-                      onClick={() => setConfirmation(null)}
+                      onClick={() => {
+                        setConfirmation(null);
+                        setRescheduleOpen(false);
+                        setCancelConfirmOpen(false);
+                        void poolQuery.refetch();
+                      }}
                       className="text-xs font-medium text-link hover:underline"
                     >
                       Book another time slot
@@ -1022,7 +1490,12 @@ export default function PublicBookingPage() {
                                 aria-pressed={active}
                                 onClick={() => {
                                   setSelectedDateKey(group.dateKey);
-                                  setSelectedSlotId(group.slots[0]?.id ?? '');
+                                  const firstDaySlot = group.slots[0];
+                                  if (firstDaySlot) {
+                                    handleSelectSlot(firstDaySlot);
+                                  } else {
+                                    setSelectedSlotId('');
+                                  }
                                 }}
                                 className={cn(
                                   'flex flex-col items-center justify-center rounded-2xl border px-2.5 py-2.5 text-center transition-all focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
@@ -1061,13 +1534,27 @@ export default function PublicBookingPage() {
                         </div>
                       </div>
 
-                      {/* Time-Slot Pills */}
+                      {/* Time-Slot Pills + 5-Minute Hold Pill */}
                       {activeDay ? (
                         <div className="grid gap-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
                               2. Pick a time ({activeDay.fullLabel})
                             </span>
+                            {currentSlotHeld ? (
+                              <span
+                                role="status"
+                                className="inline-flex items-center gap-1.5 rounded-full bg-pousse px-3 py-1 font-mono text-[11px] font-semibold text-averse tabular-nums"
+                              >
+                                <Timer className="size-3.5" aria-hidden="true" />
+                                <span>Slot held for {formatHoldCountdown(holdRemainingSec)}</span>
+                              </span>
+                            ) : holdPending ? (
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-bruine px-3 py-1 font-mono text-[11px] font-medium text-ardoise">
+                                <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                                <span>Holding slot...</span>
+                              </span>
+                            ) : null}
                           </div>
                           <div
                             role="group"
@@ -1082,7 +1569,7 @@ export default function PublicBookingPage() {
                                   key={slot.id}
                                   type="button"
                                   aria-pressed={active}
-                                  onClick={() => setSelectedSlotId(slot.id)}
+                                  onClick={() => handleSelectSlot(slot)}
                                   className={cn(
                                     'inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border font-mono text-xs font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
                                     active

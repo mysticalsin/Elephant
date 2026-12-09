@@ -12,6 +12,7 @@ import {
   recordAiSpend,
   recordProviderOutcome,
 } from './governance.js';
+import { buildSealedAgreementPdf } from './pdf-sealer.js';
 import {
   appendAudit,
   DEFAULT_ELEPHANT_ORIGIN,
@@ -708,6 +709,82 @@ async function buildCertificate(
     verified,
     signers: signerEvidences,
     events: sanitizedEvents,
+  };
+}
+
+function slugifySealedPdfFilename(title: string, fallbackId: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  const safeFallback = fallbackId.replace(/[^A-Za-z0-9_-]/g, '-').toLowerCase() || 'agreement';
+  return `${slug || safeFallback}-sealed.pdf`;
+}
+
+function buildEnvelopeSealedPdf(
+  envelope: SignEnvelopeRecord,
+  events: readonly SignEventRecord[],
+  opts: { maskOtherSignerId?: string } = {},
+): { bytes: Uint8Array; filename: string } {
+  const sortedSigners = [...envelope.signers].sort((a, b) => a.order - b.order);
+  const signers = sortedSigners.map((signer) => {
+    const shouldMask = Boolean(opts.maskOtherSignerId) && signer.id !== opts.maskOtherSignerId;
+    const signatureText =
+      signer.status === 'signed'
+        ? `/s/ ${signer.typed_name || signer.name} (${signer.signature_type ?? 'electronic'})`
+        : 'Pending';
+    return {
+      name: signer.name,
+      email: shouldMask ? maskEmail(signer.email) : signer.email,
+      role: signer.role,
+      status: signer.status,
+      signedAt: signer.signed_at,
+      ipPrefix: shouldMask ? null : signer.ip_prefix,
+      signatureText,
+    };
+  });
+
+  const mappedEvents = events.map((ev) => {
+    const maskActorEmail =
+      Boolean(opts.maskOtherSignerId) &&
+      Boolean(ev.signer_id) &&
+      ev.signer_id !== opts.maskOtherSignerId &&
+      Boolean(ev.actor_email);
+    const actorEmail = ev.actor_email
+      ? maskActorEmail
+        ? maskEmail(ev.actor_email)
+        : ev.actor_email
+      : null;
+    return {
+      action: ev.event_type,
+      actor: actorEmail ? `${ev.actor_name} <${actorEmail}>` : ev.actor_name,
+      createdAt: ev.created_at,
+      detail: ev.detail,
+    };
+  });
+
+  const sourcePdfBase64 =
+    envelope.pdf_data_url && envelope.pdf_data_url.startsWith(PDF_DATA_URL_PREFIX)
+      ? envelope.pdf_data_url.slice(PDF_DATA_URL_PREFIX.length)
+      : null;
+
+  const bytes = buildSealedAgreementPdf({
+    envelopeId: envelope.id,
+    title: envelope.title,
+    counterparty: envelope.company_name?.trim() || 'Counterparty Organization',
+    status: envelope.status,
+    documentSha256: envelope.document_sha256,
+    sealedSha256: envelope.completion_sha256,
+    bodyMarkdown: envelope.document_markdown,
+    signers,
+    events: mappedEvents,
+    sourcePdfBase64,
+  });
+
+  return {
+    bytes,
+    filename: slugifySealedPdfFilename(envelope.title, envelope.id),
   };
 }
 
@@ -2351,6 +2428,23 @@ export async function handleDocuSignRoute(opts: {
       const certificate = await buildCertificate(existing, events);
       return jsonResponse({ certificate });
     }
+
+    // GET /sign/envelopes/:id/sealed-pdf
+    if (sub.length === 3 && sub[2] === 'sealed-pdf' && method === 'GET') {
+      if (existing.status === 'draft' && isForbiddenByOwnership(user, existing.owner_user_id)) {
+        return ownerForbiddenResponse('draft agreement envelope');
+      }
+      const events = await listEnvelopeEvents(d1, tenantId, id);
+      const { bytes, filename } = buildEnvelopeSealedPdf(existing, events);
+      return new Response(new Uint8Array(bytes), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
   }
 
   return null;
@@ -2476,6 +2570,52 @@ export async function getPublicEnvelopeByToken(
       })),
     certificate,
   };
+}
+
+/**
+ * Generates the binary sealed PDF for an external recipient signing room token.
+ * Fails closed (`null`) if token is invalid, envelope is draft/voided, or unsigned link is expired.
+ * Masks other signatories' emails and IP prefixes.
+ */
+export async function getPublicSealedPdfByToken(
+  d1: D1Database,
+  tenantId: string,
+  token: string,
+  nowMs: number,
+): Promise<{ bytes: Uint8Array; filename: string } | null> {
+  const trimmed = token.trim();
+  if (!trimmed) return null;
+
+  await ensureDocuSignReady(d1, tenantId, nowMs);
+  const envelopes = await listRecords<SignEnvelopeRecord>(d1, tenantId, 'sign_envelopes');
+
+  let matchedEnvelope: SignEnvelopeRecord | null = null;
+  let matchedSigner: SignRecipient | null = null;
+
+  for (const env of envelopes) {
+    const signer = env.signers.find((s) => s.token !== null && s.token === trimmed);
+    if (signer) {
+      matchedEnvelope = env;
+      matchedSigner = signer;
+      break;
+    }
+  }
+
+  if (!matchedEnvelope || !matchedSigner) return null;
+  if (matchedEnvelope.status === 'draft' || matchedEnvelope.status === 'voided') return null;
+
+  if (
+    matchedEnvelope.status !== 'signed' &&
+    matchedEnvelope.expires_at &&
+    Date.parse(matchedEnvelope.expires_at) < nowMs
+  ) {
+    return null;
+  }
+
+  const events = await listEnvelopeEvents(d1, tenantId, matchedEnvelope.id);
+  return buildEnvelopeSealedPdf(matchedEnvelope, events, {
+    maskOtherSignerId: matchedSigner.id,
+  });
 }
 
 /**

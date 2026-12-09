@@ -1,6 +1,9 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
+  BookmarkPlus,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -14,6 +17,7 @@ import {
   Plus,
   Search,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
@@ -30,7 +34,9 @@ import {
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
+import { useMe } from '@/lib/auth';
 import { cn } from '@/lib/cn';
+import { gtmV2Fetch } from '@/lib/gtm-v2';
 import {
   useCreateMacroTask,
   useDeleteMacroTask,
@@ -42,6 +48,61 @@ import {
 } from '@/lib/macro-workspace';
 
 type ViewMode = 'list' | 'kanban' | 'timeline';
+type DueWindowFilter = 'all' | 'due_soon' | 'overdue';
+
+interface TaskSavedViewFilters {
+  assignee?: string | null;
+  priority?: string | null;
+  status?: string | null;
+  due_window?: DueWindowFilter | null;
+  layout?: ViewMode | null;
+}
+
+interface TaskSavedView {
+  id: string;
+  tenant_id: string;
+  kind: 'tasks' | 'inbox' | 'docs';
+  name: string;
+  shared: boolean;
+  owner_user_id: string;
+  owner_email: string;
+  owner_name: string;
+  filters: TaskSavedViewFilters;
+  resolved_assignee_email?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const BUILTIN_TASK_VIEWS = [
+  {
+    id: 'builtin_all',
+    label: 'All Tasks',
+    assignee: 'all',
+    priority: 'all',
+    dueWindow: 'all' as DueWindowFilter,
+  },
+  {
+    id: 'builtin_me',
+    label: 'Assigned to Me',
+    assignee: 'me',
+    priority: 'all',
+    dueWindow: 'all' as DueWindowFilter,
+  },
+  {
+    id: 'builtin_high',
+    label: 'High Priority',
+    assignee: 'all',
+    priority: 'high_plus',
+    dueWindow: 'all' as DueWindowFilter,
+  },
+  {
+    id: 'builtin_due_soon',
+    label: 'Due Soon',
+    assignee: 'all',
+    priority: 'all',
+    dueWindow: 'due_soon' as DueWindowFilter,
+  },
+] as const;
 
 const FOUNDERS = [
   { name: 'Tony Walteur', email: 'tony.walteur@gmail.com' },
@@ -163,16 +224,60 @@ export default function MacroTasksPage() {
     };
   }, [pathname]);
 
+  const { data: me } = useMe();
+  const queryClient = useQueryClient();
   const tasksQuery = useMacroTasks();
   const createTask = useCreateMacroTask();
   const updateTask = useUpdateMacroTask();
   const deleteTask = useDeleteMacroTask();
 
+  const savedViewsQueryKey = ['workspace-saved-views', 'tasks'] as const;
+  const savedViewsQuery = useQuery({
+    queryKey: savedViewsQueryKey,
+    queryFn: ({ signal }) =>
+      gtmV2Fetch<TaskSavedView[]>('/macro/saved-views?kind=tasks', { signal }),
+    staleTime: 15_000,
+  });
+
+  const createSavedView = useMutation({
+    mutationFn: (input: {
+      name: string;
+      kind: 'tasks';
+      shared: boolean;
+      filters: TaskSavedViewFilters;
+    }) =>
+      gtmV2Fetch<TaskSavedView>('/macro/saved-views', {
+        method: 'POST',
+        body: input,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: savedViewsQueryKey });
+    },
+  });
+
+  const deleteSavedView = useMutation({
+    mutationFn: (id: string) =>
+      gtmV2Fetch<{ deleted: boolean; id: string }>(`/macro/saved-views/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: savedViewsQueryKey });
+    },
+  });
+
   const highlightedTaskId = params.get('task');
   const [view, setView] = useState<ViewMode>('kanban');
   const [assigneeFilter, setAssigneeFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
+  const [dueWindowFilter, setDueWindowFilter] = useState<DueWindowFilter>('all');
+  const [activeViewId, setActiveViewId] = useState<string>('builtin_all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Save Current View dialog state
+  const [saveViewOpen, setSaveViewOpen] = useState(false);
+  const [saveViewName, setSaveViewName] = useState('');
+  const [saveViewShared, setSaveViewShared] = useState(false);
+  const [saveViewRelativeMe, setSaveViewRelativeMe] = useState(false);
 
   // Inline create form state
   const [newTitle, setNewTitle] = useState('');
@@ -187,12 +292,114 @@ export default function MacroTasksPage() {
   const [slotDuration, setSlotDuration] = useState<number>(45);
 
   const tasks = tasksQuery.data ?? [];
+  const customSavedViews = savedViewsQuery.data ?? [];
+  const viewerEmail = (me?.email ?? FOUNDERS[0].email).toLowerCase();
+
+  function applyBuiltinView(builtin: (typeof BUILTIN_TASK_VIEWS)[number]) {
+    setActiveViewId(builtin.id);
+    setAssigneeFilter(builtin.assignee);
+    setPriorityFilter(builtin.priority);
+    setDueWindowFilter(builtin.dueWindow);
+  }
+
+  function applyCustomSavedView(sv: TaskSavedView) {
+    setActiveViewId(sv.id);
+    const nextAssignee = sv.filters.assignee ?? 'all';
+    setAssigneeFilter(nextAssignee);
+    setPriorityFilter(sv.filters.priority ?? 'all');
+    setDueWindowFilter(sv.filters.due_window ?? 'all');
+    if (
+      sv.filters.layout === 'list' ||
+      sv.filters.layout === 'kanban' ||
+      sv.filters.layout === 'timeline'
+    ) {
+      setView(sv.filters.layout);
+    }
+  }
+
+  function openSaveViewDialog() {
+    setSaveViewName('');
+    setSaveViewShared(false);
+    setSaveViewRelativeMe(
+      assigneeFilter === 'me' || assigneeFilter.toLowerCase() === viewerEmail,
+    );
+    setSaveViewOpen(true);
+  }
+
+  async function handleSaveCurrentView(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = saveViewName.trim();
+    if (!trimmed || createSavedView.isPending) return;
+    try {
+      const storedAssignee = saveViewRelativeMe ? 'me' : assigneeFilter;
+      const created = await createSavedView.mutateAsync({
+        name: trimmed,
+        kind: 'tasks',
+        shared: saveViewShared,
+        filters: {
+          assignee: storedAssignee,
+          priority: priorityFilter,
+          due_window: dueWindowFilter,
+          layout: view,
+        },
+      });
+      setActiveViewId(created.id);
+      setSaveViewOpen(false);
+      toast.success({
+        title: 'Saved view created',
+        description: created.shared
+          ? `"${created.name}" is now shared with your workspace team.`
+          : `"${created.name}" saved to your personal views.`,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not save view',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  async function handleDeleteCustomView(sv: TaskSavedView) {
+    try {
+      await deleteSavedView.mutateAsync(sv.id);
+      if (activeViewId === sv.id) {
+        applyBuiltinView(BUILTIN_TASK_VIEWS[0]);
+      }
+      toast.success({ title: `Deleted "${sv.name}"` });
+    } catch (err) {
+      toast.error({
+        title: 'Could not delete saved view',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
 
   const filteredTasks = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     return tasks.filter((task) => {
-      if (assigneeFilter !== 'all' && task.assignee_email !== assigneeFilter) return false;
-      if (priorityFilter !== 'all' && task.priority !== priorityFilter) return false;
+      if (assigneeFilter === 'me') {
+        if (task.assignee_email.toLowerCase() !== viewerEmail) return false;
+      } else if (assigneeFilter !== 'all') {
+        if (task.assignee_email.toLowerCase() !== assigneeFilter.toLowerCase()) return false;
+      }
+
+      if (priorityFilter === 'high_plus') {
+        if (task.priority !== 'urgent' && task.priority !== 'high') return false;
+      } else if (priorityFilter !== 'all' && task.priority !== priorityFilter) {
+        return false;
+      }
+
+      if (dueWindowFilter !== 'all') {
+        if (task.status === 'done' || !task.due_date) return false;
+        const due = parseLocalIsoDate(task.due_date);
+        if (!due) return false;
+        const diffDays = Math.round((due.getTime() - today.getTime()) / 86_400_000);
+        if (dueWindowFilter === 'overdue' && diffDays >= 0) return false;
+        if (dueWindowFilter === 'due_soon' && diffDays > 3) return false;
+      }
+
       if (query) {
         const haystack = [
           task.title,
@@ -207,7 +414,7 @@ export default function MacroTasksPage() {
       }
       return true;
     });
-  }, [tasks, assigneeFilter, priorityFilter, searchQuery]);
+  }, [tasks, assigneeFilter, viewerEmail, priorityFilter, dueWindowFilter, searchQuery]);
 
   const counts = useMemo(() => {
     let todo = 0;
@@ -535,6 +742,93 @@ export default function MacroTasksPage() {
         </div>
       </div>
 
+      {/* Saved Views Strip */}
+      <div
+        aria-label="Saved task views"
+        className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-bruine/40 px-3.5 py-2.5 dark:bg-averse-deep/50"
+      >
+        <span className="mr-1 inline-flex items-center gap-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-muted-foreground">
+          <Bookmark className="size-3" aria-hidden="true" />
+          <span>Views</span>
+        </span>
+
+        {BUILTIN_TASK_VIEWS.map((builtin) => {
+          const active = activeViewId === builtin.id;
+          return (
+            <button
+              key={builtin.id}
+              type="button"
+              onClick={() => applyBuiltinView(builtin)}
+              className={cn(
+                'inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
+                active
+                  ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
+                  : 'border border-border bg-card text-foreground hover:border-averse/40',
+              )}
+            >
+              <span>{builtin.label}</span>
+            </button>
+          );
+        })}
+
+        {customSavedViews.map((sv) => {
+          const active = activeViewId === sv.id;
+          const canDelete =
+            sv.owner_email.toLowerCase() === viewerEmail || me?.role === 'admin';
+          return (
+            <div
+              key={sv.id}
+              className={cn(
+                'inline-flex h-7 items-center overflow-hidden rounded-full border transition-colors',
+                active
+                  ? 'border-averse bg-averse text-white dark:border-pousse dark:bg-pousse dark:text-averse'
+                  : 'border-border bg-card text-foreground hover:border-averse/40',
+              )}
+            >
+              <button
+                type="button"
+                onClick={() => applyCustomSavedView(sv)}
+                title={
+                  sv.filters.assignee === 'me'
+                    ? `Matches whoever opens this view (${sv.resolved_assignee_email ?? viewerEmail})`
+                    : `Saved by ${sv.owner_name}`
+                }
+                className="inline-flex h-full items-center gap-1.5 px-3 text-xs font-semibold"
+              >
+                {sv.shared ? (
+                  <Users className="size-3 shrink-0 opacity-80" aria-hidden="true" />
+                ) : null}
+                <span className="max-w-[140px] truncate">{sv.name}</span>
+              </button>
+              {canDelete ? (
+                <button
+                  type="button"
+                  disabled={deleteSavedView.isPending}
+                  onClick={() => void handleDeleteCustomView(sv)}
+                  aria-label={`Delete saved view ${sv.name}`}
+                  title="Delete saved view"
+                  className={cn(
+                    'inline-flex h-full items-center justify-center pr-2 pl-0.5 opacity-70 transition-opacity hover:opacity-100',
+                    active ? 'text-current' : 'text-ardoise hover:text-danger',
+                  )}
+                >
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={openSaveViewDialog}
+          className="ml-auto inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-averse/45 bg-pousse-soft/75 px-3 text-xs font-semibold text-averse transition-colors hover:bg-pousse dark:border-pousse/50 dark:bg-pousse/20 dark:text-pousse dark:hover:bg-pousse dark:hover:text-averse"
+        >
+          <BookmarkPlus className="size-3.5" aria-hidden="true" />
+          <span>+ Save Current View</span>
+        </button>
+      </div>
+
       {/* Summary & Filters + Inline Add Bar */}
       <div className="grid gap-3 rounded-2xl border border-border bg-card p-4 shadow-card">
         <form onSubmit={(e) => void handleCreateTask(e)} className="flex flex-wrap items-center gap-2">
@@ -594,7 +888,10 @@ export default function MacroTasksPage() {
             </span>
             <button
               type="button"
-              onClick={() => setAssigneeFilter('all')}
+              onClick={() => {
+                setAssigneeFilter('all');
+                setActiveViewId('custom');
+              }}
               className={cn(
                 'rounded-full px-2.5 py-1 text-xs font-medium',
                 assigneeFilter === 'all'
@@ -604,11 +901,30 @@ export default function MacroTasksPage() {
             >
               All
             </button>
+            <button
+              type="button"
+              title={`Matches whoever opens this view (${viewerEmail})`}
+              onClick={() => {
+                setAssigneeFilter('me');
+                setActiveViewId('builtin_me');
+              }}
+              className={cn(
+                'rounded-full px-2.5 py-1 text-xs font-medium',
+                assigneeFilter === 'me'
+                  ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
+                  : 'bg-bruine/60 text-foreground hover:bg-bruine dark:bg-muted',
+              )}
+            >
+              Me
+            </button>
             {FOUNDERS.map((f) => (
               <button
                 key={f.email}
                 type="button"
-                onClick={() => setAssigneeFilter(f.email)}
+                onClick={() => {
+                  setAssigneeFilter(f.email);
+                  setActiveViewId('custom');
+                }}
                 className={cn(
                   'rounded-full px-2.5 py-1 text-xs font-medium',
                   assigneeFilter === f.email
@@ -621,16 +937,33 @@ export default function MacroTasksPage() {
             ))}
             <select
               value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
+              onChange={(e) => {
+                setPriorityFilter(e.target.value);
+                setActiveViewId('custom');
+              }}
               aria-label="Filter by priority"
               className="ml-1 h-7 rounded-full border border-border bg-card px-2.5 text-xs text-foreground"
             >
               <option value="all">All priorities</option>
+              <option value="high_plus">High &amp; Urgent</option>
               {PRIORITIES.map((p) => (
                 <option key={p} value={p}>
                   {p}
                 </option>
               ))}
+            </select>
+            <select
+              value={dueWindowFilter}
+              onChange={(e) => {
+                setDueWindowFilter(e.target.value as DueWindowFilter);
+                setActiveViewId('custom');
+              }}
+              aria-label="Filter by due window"
+              className="h-7 rounded-full border border-border bg-card px-2.5 text-xs text-foreground"
+            >
+              <option value="all">Any due date</option>
+              <option value="due_soon">Due soon (3d)</option>
+              <option value="overdue">Overdue only</option>
             </select>
             <div className="relative ml-1 flex items-center">
               <Search
@@ -827,6 +1160,101 @@ export default function MacroTasksPage() {
                 className="h-9 rounded-full bg-pousse px-5 text-xs font-semibold text-averse hover:bg-pousse/90 disabled:opacity-50"
               >
                 Save Time-Block
+              </button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Save Current View Dialog */}
+      <Dialog open={saveViewOpen} onOpenChange={setSaveViewOpen}>
+        <DialogContent className="max-w-md rounded-2xl border border-border bg-card p-6">
+          <DialogTitle className="font-display text-lg font-bold text-heading">
+            Save Current View
+          </DialogTitle>
+          <DialogDescription className="text-xs text-ardoise dark:text-muted-foreground">
+            Store your active owner, priority, due window, and layout ({view}) as a reusable view.
+            Opening a saved view always queries live tasks.
+          </DialogDescription>
+          <form onSubmit={(e) => void handleSaveCurrentView(e)} className="mt-4 grid gap-3.5">
+            <label className="grid gap-1 text-xs font-medium text-heading">
+              <span>View name</span>
+              <input
+                type="text"
+                required
+                autoFocus
+                maxLength={80}
+                value={saveViewName}
+                onChange={(e) => setSaveViewName(e.target.value)}
+                placeholder="e.g. Q2 Closing Sprints"
+                className="h-9 rounded-xl border border-border bg-background px-3 text-xs text-foreground focus:border-averse focus:outline-none"
+              />
+            </label>
+
+            <div className="grid gap-1.5 rounded-xl border border-border bg-bruine/40 p-3 text-xs dark:bg-muted/40">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ardoise dark:text-muted-foreground">
+                Captured Filters
+              </p>
+              <div className="flex flex-wrap gap-1.5 font-mono text-[11px] text-heading">
+                <span className="rounded-full bg-card px-2 py-0.5">
+                  Owner: {saveViewRelativeMe ? 'Me (viewer-relative)' : assigneeFilter}
+                </span>
+                <span className="rounded-full bg-card px-2 py-0.5">
+                  Priority: {priorityFilter === 'high_plus' ? 'High & Urgent' : priorityFilter}
+                </span>
+                <span className="rounded-full bg-card px-2 py-0.5">
+                  Due: {dueWindowFilter}
+                </span>
+                <span className="rounded-full bg-card px-2 py-0.5">Layout: {view}</span>
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-foreground">
+              <input
+                type="checkbox"
+                checked={saveViewRelativeMe}
+                onChange={(e) => setSaveViewRelativeMe(e.target.checked)}
+                className="mt-0.5 size-4 accent-averse"
+              />
+              <span>
+                <strong className="block font-semibold text-heading">
+                  Use viewer-relative &ldquo;Me&rdquo; assignee
+                </strong>
+                <span className="text-[11px] text-ardoise dark:text-muted-foreground">
+                  Matches whoever opens this saved view instead of fixing one person.
+                </span>
+              </span>
+            </label>
+
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-foreground">
+              <input
+                type="checkbox"
+                checked={saveViewShared}
+                onChange={(e) => setSaveViewShared(e.target.checked)}
+                className="mt-0.5 size-4 accent-averse"
+              />
+              <span>
+                <strong className="block font-semibold text-heading">Share with team</strong>
+                <span className="text-[11px] text-ardoise dark:text-muted-foreground">
+                  Teammates can open this filter definition; only you can delete it.
+                </span>
+              </span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setSaveViewOpen(false)}
+                className="h-9 rounded-full border border-border px-4 text-xs font-medium text-foreground hover:bg-accent"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!saveViewName.trim() || createSavedView.isPending}
+                className="h-9 rounded-full bg-pousse px-5 text-xs font-semibold text-averse hover:bg-pousse/90 disabled:opacity-50"
+              >
+                {createSavedView.isPending ? 'Saving...' : 'Save View'}
               </button>
             </div>
           </form>

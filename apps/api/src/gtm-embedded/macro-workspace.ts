@@ -195,6 +195,223 @@ export interface MacroReferenceItem {
   occurred_at: string;
 }
 
+export interface WorkspaceDocComment {
+  id: string;
+  tenant_id: string;
+  doc_id: string;
+  quote_excerpt: string;
+  body: string;
+  author_name: string;
+  author_email: string;
+  resolved: boolean;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type WorkspaceSavedViewKind = 'tasks' | 'inbox' | 'docs';
+
+export interface WorkspaceSavedViewFilters {
+  assignee?: string | null | undefined;
+  priority?: string | null | undefined;
+  status?: string | null | undefined;
+  due_window?: 'all' | 'due_soon' | 'overdue' | null | undefined;
+  layout?: 'list' | 'kanban' | 'timeline' | null | undefined;
+}
+
+export interface WorkspaceSavedView {
+  id: string;
+  tenant_id: string;
+  kind: WorkspaceSavedViewKind;
+  name: string;
+  shared: boolean;
+  owner_user_id: string;
+  owner_email: string;
+  owner_name: string;
+  filters: WorkspaceSavedViewFilters;
+  resolved_assignee_email?: string | null | undefined;
+  created_at: string;
+  updated_at: string;
+}
+
+type EdgeExtCollection = 'doc_comments' | 'saved_views';
+
+async function listEdgeExtRecords<T>(
+  d1: D1Database,
+  tenantId: string,
+  collection: EdgeExtCollection,
+): Promise<T[]> {
+  const { results } = await d1
+    .prepare(
+      'SELECT data_json FROM _gtm_edge_records WHERE tenant_id = ? AND collection = ? ORDER BY created_at ASC, id ASC',
+    )
+    .bind(tenantId, collection)
+    .all<{ data_json: string }>();
+  return results.map((row) => JSON.parse(row.data_json) as T);
+}
+
+async function getEdgeExtRecord<T>(
+  d1: D1Database,
+  tenantId: string,
+  collection: EdgeExtCollection,
+  id: string,
+): Promise<T | null> {
+  const row = await d1
+    .prepare(
+      'SELECT data_json FROM _gtm_edge_records WHERE tenant_id = ? AND collection = ? AND id = ?',
+    )
+    .bind(tenantId, collection, id)
+    .first<{ data_json: string }>();
+  return row ? (JSON.parse(row.data_json) as T) : null;
+}
+
+async function putEdgeExtRecord<T>(
+  d1: D1Database,
+  tenantId: string,
+  collection: EdgeExtCollection,
+  id: string,
+  data: T,
+  opts: { isSample?: boolean; createdAt: string; updatedAt: string },
+): Promise<T> {
+  await d1
+    .prepare(
+      `INSERT INTO _gtm_edge_records (tenant_id, collection, id, data_json, is_sample, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(tenant_id, collection, id)
+       DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`,
+    )
+    .bind(
+      tenantId,
+      collection,
+      id,
+      JSON.stringify(data),
+      opts.isSample ? 1 : 0,
+      opts.createdAt,
+      opts.updatedAt,
+    )
+    .run();
+  return data;
+}
+
+async function deleteEdgeExtRecord(
+  d1: D1Database,
+  tenantId: string,
+  collection: EdgeExtCollection,
+  id: string,
+): Promise<boolean> {
+  const res = await d1
+    .prepare('DELETE FROM _gtm_edge_records WHERE tenant_id = ? AND collection = ? AND id = ?')
+    .bind(tenantId, collection, id)
+    .run();
+  return (res.meta.changes ?? 0) > 0;
+}
+
+async function seedDefaultDocCommentsOnce(
+  d1: D1Database,
+  tenantId: string,
+  nowMs: number,
+): Promise<void> {
+  const flag = await d1
+    .prepare('SELECT value FROM _gtm_edge_meta WHERE tenant_id = ? AND key = ?')
+    .bind(tenantId, '_doc_comments_seeded_v1')
+    .first<{ value: string }>();
+  if (flag?.value === '1') return;
+
+  const ts = (minutesAgo: number) => nowIso(nowMs - minutesAgo * 60_000);
+  const sampleComments: WorkspaceDocComment[] = [
+    {
+      id: 'dcm_seed_briefing_01',
+      tenant_id: tenantId,
+      doc_id: 'doc_enterprise_briefing',
+      quote_excerpt: 'verifiable approval trails and GDPR erasure compliance',
+      body: 'Spendesk InfoSec specifically asked to see the SHA-256 execution receipt format before signing. Let us link the live Elephant Sign sample room here.',
+      author_name: 'Vincent Maquis',
+      author_email: 'vincent.maquis@gmail.com',
+      resolved: false,
+      resolved_by: null,
+      resolved_at: null,
+      created_at: ts(65),
+      updated_at: ts(65),
+    },
+    {
+      id: 'dcm_seed_briefing_02',
+      tenant_id: tenantId,
+      doc_id: 'doc_enterprise_briefing',
+      quote_excerpt: 'Six-week pilot milestones',
+      body: 'Confirmed with Yanez that Week 1 covers VPC topology sign-off and Week 6 closes with full team handoff.',
+      author_name: 'Tony Walteur',
+      author_email: 'tony.walteur@gmail.com',
+      resolved: true,
+      resolved_by: 'Tony Walteur',
+      resolved_at: ts(30),
+      created_at: ts(110),
+      updated_at: ts(30),
+    },
+  ];
+
+  for (const comment of sampleComments) {
+    await d1
+      .prepare(
+        `INSERT OR IGNORE INTO _gtm_edge_records (tenant_id, collection, id, data_json, is_sample, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?)`,
+      )
+      .bind(
+        tenantId,
+        'doc_comments',
+        comment.id,
+        JSON.stringify(comment),
+        comment.created_at,
+        comment.updated_at,
+      )
+      .run();
+  }
+
+  await d1
+    .prepare(
+      'INSERT INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, ?, ?) ON CONFLICT(tenant_id, key) DO UPDATE SET value = excluded.value',
+    )
+    .bind(tenantId, '_doc_comments_seeded_v1', '1')
+    .run();
+}
+
+function resolveSavedViewForViewer(
+  view: WorkspaceSavedView,
+  user: StaffUser,
+): WorkspaceSavedView {
+  const assignee = view.filters.assignee;
+  const resolved =
+    assignee === 'me'
+      ? user.email
+      : typeof assignee === 'string' && assignee !== 'all' && assignee.trim().length > 0
+        ? assignee.trim()
+        : null;
+  return {
+    ...view,
+    resolved_assignee_email: resolved,
+  };
+}
+
+function sanitizeSavedViewFilters(raw: unknown): WorkspaceSavedViewFilters {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const obj = raw as Record<string, unknown>;
+  const due =
+    obj.due_window === 'due_soon' || obj.due_window === 'overdue' || obj.due_window === 'all'
+      ? obj.due_window
+      : null;
+  const layout =
+    obj.layout === 'list' || obj.layout === 'kanban' || obj.layout === 'timeline'
+      ? obj.layout
+      : null;
+  return {
+    assignee: typeof obj.assignee === 'string' ? obj.assignee.trim().slice(0, 160) : null,
+    priority: typeof obj.priority === 'string' ? obj.priority.trim().slice(0, 32) : null,
+    status: typeof obj.status === 'string' ? obj.status.trim().slice(0, 32) : null,
+    due_window: due,
+    layout,
+  };
+}
+
 const FOUNDER_EMAILS = [
   'tony.walteur@gmail.com',
   'vincent.maquis@gmail.com',
@@ -2688,6 +2905,140 @@ export async function handleMacroWorkspaceRoute(opts: {
   }
 
   // =========================================================================
+  // 5b. Anchored Doc Comments: GET/POST /macro/docs/:id/comments, PATCH/DELETE /macro/docs/:id/comments/:commentId
+  // =========================================================================
+  if (segs.length === 4 && segs[1] === 'docs' && segs[3] === 'comments') {
+    const docId = segs[2]!;
+    const doc = await getRecord<MacroDoc>(d1, tenantId, 'workspace_docs', docId);
+    if (!doc) return errorRes(404, 'not_found', 'Document not found.');
+    if (isForbiddenByOwnership(user, doc.owner_user_id)) {
+      return ownerForbiddenResponse('document');
+    }
+
+    await seedDefaultDocCommentsOnce(d1, tenantId, nowMs);
+
+    if (method === 'GET') {
+      const allComments = await listEdgeExtRecords<WorkspaceDocComment>(d1, tenantId, 'doc_comments');
+      const docComments = allComments.filter((item) => item.doc_id === docId);
+      docComments.sort((a, b) => {
+        if (a.resolved !== b.resolved) return a.resolved ? 1 : -1;
+        return b.created_at.localeCompare(a.created_at);
+      });
+      return jsonRes(docComments);
+    }
+
+    if (method === 'POST') {
+      const body = await readJsonBody<{
+        quote_excerpt?: string;
+        body?: string;
+        author_name?: string;
+      }>(c);
+      if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+      const commentBody = stripEmDashes((body.body ?? '').trim()).slice(0, 2000);
+      if (!commentBody) return errorRes(400, 'validation_error', 'Comment body is required.');
+      const quoteExcerpt = stripEmDashes((body.quote_excerpt ?? '').trim()).slice(0, 400);
+
+      const comment: WorkspaceDocComment = {
+        id: newPrefixedId('dcm'),
+        tenant_id: tenantId,
+        doc_id: docId,
+        quote_excerpt: quoteExcerpt,
+        body: commentBody,
+        author_name: body.author_name?.trim() ? stripEmDashes(body.author_name.trim()).slice(0, 80) : actorName,
+        author_email: user.email,
+        resolved: false,
+        resolved_by: null,
+        resolved_at: null,
+        created_at: nowStr,
+        updated_at: nowStr,
+      };
+
+      await putEdgeExtRecord(d1, tenantId, 'doc_comments', comment.id, comment, {
+        isSample: false,
+        createdAt: nowStr,
+        updatedAt: nowStr,
+      });
+
+      await appendAudit(d1, {
+        tenantId,
+        action: 'workspace.doc_comment_created',
+        actorId: user.email,
+        entityType: 'workspace_doc',
+        entityId: docId,
+        payload: { comment_id: comment.id, has_quote: quoteExcerpt.length > 0 },
+        createdAt: nowStr,
+      });
+
+      return jsonRes(comment, 201);
+    }
+  }
+
+  if (segs.length === 5 && segs[1] === 'docs' && segs[3] === 'comments') {
+    const docId = segs[2]!;
+    const commentId = segs[4]!;
+    const doc = await getRecord<MacroDoc>(d1, tenantId, 'workspace_docs', docId);
+    if (!doc) return errorRes(404, 'not_found', 'Document not found.');
+    if (isForbiddenByOwnership(user, doc.owner_user_id)) {
+      return ownerForbiddenResponse('document');
+    }
+
+    const existing = await getEdgeExtRecord<WorkspaceDocComment>(d1, tenantId, 'doc_comments', commentId);
+    if (!existing || existing.doc_id !== docId) {
+      return errorRes(404, 'not_found', 'Document comment not found.');
+    }
+
+    if (method === 'PATCH' || method === 'PUT') {
+      const body = await readJsonBody<{
+        resolved?: boolean;
+        body?: string;
+        quote_excerpt?: string;
+      }>(c);
+      if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+
+      const nextResolved =
+        typeof body.resolved === 'boolean' ? body.resolved : existing.resolved;
+      const updated: WorkspaceDocComment = {
+        ...existing,
+        body:
+          typeof body.body === 'string' && body.body.trim()
+            ? stripEmDashes(body.body.trim()).slice(0, 2000)
+            : existing.body,
+        quote_excerpt:
+          typeof body.quote_excerpt === 'string'
+            ? stripEmDashes(body.quote_excerpt.trim()).slice(0, 400)
+            : existing.quote_excerpt,
+        resolved: nextResolved,
+        resolved_by:
+          nextResolved !== existing.resolved
+            ? nextResolved
+              ? actorName
+              : null
+            : existing.resolved_by,
+        resolved_at:
+          nextResolved !== existing.resolved
+            ? nextResolved
+              ? nowStr
+              : null
+            : existing.resolved_at,
+        updated_at: nowStr,
+      };
+
+      await putEdgeExtRecord(d1, tenantId, 'doc_comments', existing.id, updated, {
+        isSample: false,
+        createdAt: existing.created_at,
+        updatedAt: nowStr,
+      });
+
+      return jsonRes(updated);
+    }
+
+    if (method === 'DELETE') {
+      await deleteEdgeExtRecord(d1, tenantId, 'doc_comments', existing.id);
+      return jsonRes({ deleted: true, id: existing.id });
+    }
+  }
+
+  // =========================================================================
   // 6. Macro Tasks: GET / POST /macro/tasks, PATCH / DELETE /macro/tasks/:id
   // =========================================================================
   if (segs.length === 2 && segs[1] === 'tasks') {
@@ -3152,6 +3503,101 @@ export async function handleMacroWorkspaceRoute(opts: {
     references.sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
 
     return jsonRes({ kind, id, references });
+  }
+
+  // =========================================================================
+  // 10. Saved Views: GET / POST /macro/saved-views, DELETE /macro/saved-views/:id
+  // =========================================================================
+  if (segs.length === 2 && segs[1] === 'saved-views') {
+    if (method === 'GET') {
+      const kindFilter = (url.searchParams.get('kind') ?? '').trim().toLowerCase();
+      const allViews = await listEdgeExtRecords<WorkspaceSavedView>(d1, tenantId, 'saved_views');
+      const visible = allViews
+        .filter((view) => {
+          if (kindFilter && view.kind !== kindFilter) return false;
+          if (view.shared) return true;
+          if (user.role === 'admin') return true;
+          return (
+            view.owner_user_id === user.id ||
+            view.owner_email.toLowerCase() === user.email.toLowerCase()
+          );
+        })
+        .map((view) => resolveSavedViewForViewer(view, user));
+      visible.sort((a, b) => a.created_at.localeCompare(b.created_at));
+      return jsonRes(visible);
+    }
+
+    if (method === 'POST') {
+      const body = await readJsonBody<{
+        name?: string;
+        kind?: WorkspaceSavedViewKind;
+        shared?: boolean;
+        filters?: unknown;
+      }>(c);
+      if (!body) return errorRes(400, 'invalid_json', 'Malformed JSON body.');
+      const name = stripEmDashes((body.name ?? '').trim()).slice(0, 80);
+      if (!name) return errorRes(400, 'validation_error', 'Saved view name is required.');
+      const kind: WorkspaceSavedViewKind =
+        body.kind === 'inbox' || body.kind === 'docs' ? body.kind : 'tasks';
+
+      const view: WorkspaceSavedView = {
+        id: newPrefixedId('svw'),
+        tenant_id: tenantId,
+        kind,
+        name,
+        shared: Boolean(body.shared),
+        owner_user_id: user.id,
+        owner_email: user.email,
+        owner_name: actorName,
+        filters: sanitizeSavedViewFilters(body.filters),
+        created_at: nowStr,
+        updated_at: nowStr,
+      };
+
+      await putEdgeExtRecord(d1, tenantId, 'saved_views', view.id, view, {
+        isSample: false,
+        createdAt: nowStr,
+        updatedAt: nowStr,
+      });
+
+      await appendAudit(d1, {
+        tenantId,
+        action: 'workspace.saved_view_created',
+        actorId: user.email,
+        entityType: 'saved_view',
+        entityId: view.id,
+        payload: { name: view.name, kind: view.kind, shared: view.shared },
+        createdAt: nowStr,
+      });
+
+      return jsonRes(resolveSavedViewForViewer(view, user), 201);
+    }
+  }
+
+  if (segs.length === 3 && segs[1] === 'saved-views') {
+    const viewId = segs[2]!;
+    const existing = await getEdgeExtRecord<WorkspaceSavedView>(d1, tenantId, 'saved_views', viewId);
+    if (!existing) return errorRes(404, 'not_found', 'Saved view not found.');
+
+    if (method === 'DELETE') {
+      const isOwner =
+        existing.owner_user_id === user.id ||
+        existing.owner_email.toLowerCase() === user.email.toLowerCase();
+      if (!isOwner && user.role !== 'admin') {
+        return ownerForbiddenResponse('saved view');
+      }
+      await deleteEdgeExtRecord(d1, tenantId, 'saved_views', viewId);
+      await appendAudit(d1, {
+        tenantId,
+        action: 'workspace.saved_view_deleted',
+        actorId: user.email,
+        entityType: 'saved_view',
+        entityId: viewId,
+        payload: { name: existing.name },
+        createdAt: nowStr,
+      });
+      return jsonRes({ deleted: true, id: viewId });
+    }
   }
 
   return errorRes(404, 'not_found', `Unknown Elephant workspace route: ${method} ${path}`);

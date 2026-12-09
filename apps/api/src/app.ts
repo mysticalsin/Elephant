@@ -173,9 +173,15 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Hono<AppEnv>
         !c.req.path.includes('..') && !/%(?:2e|2f|5c)/i.test(rawPathname);
       if (gtmRuntimeActive && cleanPath) {
         if (
-          /^\/api\/public\/book\/[^/]+$/.test(c.req.path) ||
-          /^\/api\/public\/sign\/[A-Za-z0-9_-]{12,80}(?:\/complete)?$/.test(c.req.path) ||
-          /^\/api\/public\/studio-landings\/[a-z0-9-]{3,80}(?:\/lead)?$/.test(c.req.path)
+          /^\/api\/public\/book\/[^/]+(?:\/(?:hold|bookings(?:\/[^/]+\/(?:invite\.ics|reschedule|cancel))?))?$/.test(
+            c.req.path,
+          ) ||
+          /^\/api\/public\/sign\/[A-Za-z0-9_-]{12,80}(?:\/(?:complete|sealed-pdf))?$/.test(
+            c.req.path,
+          ) ||
+          /^\/api\/public\/studio-landings\/[a-z0-9-]{3,80}(?:\/(?:lead|llms\.txt))?$/.test(
+            c.req.path,
+          )
         ) {
           return next();
         }

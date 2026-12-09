@@ -1,24 +1,30 @@
 import type { SchedulingPoolRecord } from '@vision/gtm-contract';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Calendar,
   Check,
   ChevronDown,
   ChevronUp,
+  Code2,
   Copy,
   Download,
   ExternalLink,
   Eye,
+  FileCode2,
   FileSignature,
   Film,
+  Gauge,
   Layers,
   Maximize2,
   Minimize2,
   Monitor,
   Palette,
   Plus,
+  RefreshCw,
   Save,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Tablet,
@@ -50,8 +56,74 @@ import {
   buildStandaloneHtmlExport,
 } from './StudioLandingRenderer';
 
-type InspectorTab = 'generate' | 'design' | 'embeds';
+type InspectorTab = 'generate' | 'design' | 'embeds' | 'cro';
 type StageViewport = 'desktop' | 'tablet' | 'mobile';
+
+interface CroDimensionItem {
+  id: string;
+  label: string;
+  score: number;
+  weight: number;
+  verdict: 'strong' | 'good' | 'needs_work';
+  summary: string;
+  signals: string[];
+}
+
+interface SevenSweepItem {
+  id: string;
+  label: string;
+  score: number;
+  passed: boolean;
+  note: string;
+}
+
+interface AiTellItem {
+  kind: string;
+  label: string;
+  count: number;
+  matches: string[];
+  suggestion: string;
+}
+
+interface ValueEquationData {
+  dream_outcome: number;
+  perceived_likelihood: number;
+  time_delay: number;
+  effort_sacrifice: number;
+  ratio: number;
+  normalized_score: number;
+  binding_constraint: 'dream_outcome' | 'perceived_likelihood' | 'time_delay' | 'effort_sacrifice';
+  summary: string;
+}
+
+interface CroActionSuggestion {
+  title: string;
+  dimension: string;
+  impact: 'high' | 'medium';
+  effort: 'quick' | 'medium';
+  detail: string;
+}
+
+interface LandingCroAuditResponse {
+  landing_id: string;
+  slug: string;
+  overall_score: number;
+  grade: 'A' | 'B' | 'C' | 'D';
+  dimensions: CroDimensionItem[];
+  seven_sweeps: SevenSweepItem[];
+  ai_tells: {
+    clean: boolean;
+    total_count: number;
+    penalty: number;
+    findings: AiTellItem[];
+  };
+  value_equation: ValueEquationData;
+  quick_wins: CroActionSuggestion[];
+  high_impact_fixes: CroActionSuggestion[];
+  json_ld?: Record<string, unknown>;
+  llms_txt?: string;
+  audited_at: string;
+}
 
 interface SignEnvelopeOption {
   token: string;
@@ -301,6 +373,21 @@ export function AmazingLandingStudio() {
   const [genTheme, setGenTheme] = useState<StudioLandingTheme>('averse_noir');
   const [generating, setGenerating] = useState(false);
 
+  // CRO & AI-SEO Audit state
+  const [croAudit, setCroAudit] = useState<LandingCroAuditResponse | null>(null);
+  const [croLoading, setCroLoading] = useState(false);
+  const [croError, setCroError] = useState<string | null>(null);
+  const [copiedLlms, setCopiedLlms] = useState(false);
+  const [copiedJsonLd, setCopiedJsonLd] = useState(false);
+  const [seoPreviewKind, setSeoPreviewKind] = useState<'none' | 'llms' | 'jsonld'>('none');
+
+  // Interactive Value Equation estimator sliders (1-10)
+  const [veDream, setVeDream] = useState<number>(8);
+  const [veLikelihood, setVeLikelihood] = useState<number>(8);
+  const [veTimeDelay, setVeTimeDelay] = useState<number>(3);
+  const [veEffort, setVeEffort] = useState<number>(3);
+  const [veTouched, setVeTouched] = useState<boolean>(false);
+
   const flashStatus = useCallback((msg: string) => {
     setStatusMessage(msg);
     setErrorMessage(null);
@@ -364,8 +451,123 @@ export function AmazingLandingStudio() {
       setDraft(selected);
       setDirty(false);
       setExpandedSectionId(null);
+      setVeTouched(false);
     }
   }, [activeId, landings]);
+
+  const runCroAudit = useCallback(
+    async (target: StudioLandingRecord, syncSliders: boolean) => {
+      setCroLoading(true);
+      setCroError(null);
+      try {
+        const res = await gtmV2Fetch<LandingCroAuditResponse>(
+          `/landings/${encodeURIComponent(target.id)}/cro-audit`,
+          {
+            method: 'POST',
+            body: {
+              draft: target,
+              ...(veTouched
+                ? {
+                    value_equation: {
+                      dream_outcome: veDream,
+                      perceived_likelihood: veLikelihood,
+                      time_delay: veTimeDelay,
+                      effort_sacrifice: veEffort,
+                    },
+                  }
+                : {}),
+            },
+          },
+        );
+        setCroAudit(res);
+        if (syncSliders && !veTouched) {
+          setVeDream(res.value_equation.dream_outcome);
+          setVeLikelihood(res.value_equation.perceived_likelihood);
+          setVeTimeDelay(res.value_equation.time_delay);
+          setVeEffort(res.value_equation.effort_sacrifice);
+        }
+      } catch (err) {
+        setCroError(err instanceof Error ? err.message : 'Unable to run CRO audit right now.');
+      } finally {
+        setCroLoading(false);
+      }
+    },
+    [veDream, veEffort, veLikelihood, veTimeDelay, veTouched],
+  );
+
+  // Auto-run CRO & AI-SEO audit when opening the CRO & SEO tab or editing the active draft
+  useEffect(() => {
+    if (tab !== 'cro' || !draft) return;
+    const timer = setTimeout(() => {
+      void runCroAudit(draft, !veTouched);
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [tab, draft, runCroAudit, veTouched]);
+
+  const liveValueEquation = useMemo(() => {
+    const ratio = Number(((veDream * veLikelihood) / (veTimeDelay * veEffort)).toFixed(2));
+    const score = Math.max(
+      0,
+      Math.min(
+        100,
+        Math.round(
+          ((Math.log10(ratio + 0.15) - Math.log10(0.16)) /
+            (Math.log10(30.15) - Math.log10(0.16))) *
+            100,
+        ),
+      ),
+    );
+    const levers = [
+      { key: 'Dream Outcome', strength: veDream },
+      { key: 'Perceived Likelihood', strength: veLikelihood },
+      { key: 'Time Delay', strength: 11 - veTimeDelay },
+      { key: 'Effort & Friction', strength: 11 - veEffort },
+    ];
+    levers.sort((a, b) => a.strength - b.strength);
+    return {
+      ratio,
+      score,
+      bindingLabel: levers[0]?.key ?? 'Perceived Likelihood',
+    };
+  }, [veDream, veEffort, veLikelihood, veTimeDelay]);
+
+  const handleCopyLlmsTxt = useCallback(async () => {
+    if (!draft) return;
+    try {
+      let content = croAudit?.llms_txt;
+      if (!content) {
+        const pack = await gtmV2Fetch<{ llms_txt: string; json_ld: Record<string, unknown> }>(
+          `/landings/${encodeURIComponent(draft.id)}/seo-pack`,
+        );
+        content = pack.llms_txt;
+      }
+      await navigator.clipboard.writeText(content);
+      setCopiedLlms(true);
+      flashStatus(`Copied /p/${draft.slug}/llms.txt dossier`);
+      setTimeout(() => setCopiedLlms(false), 1800);
+    } catch {
+      setErrorMessage('Could not copy /llms.txt to clipboard.');
+    }
+  }, [croAudit?.llms_txt, draft, flashStatus]);
+
+  const handleCopyJsonLd = useCallback(async () => {
+    if (!draft) return;
+    try {
+      let jsonLd = croAudit?.json_ld;
+      if (!jsonLd) {
+        const pack = await gtmV2Fetch<{ llms_txt: string; json_ld: Record<string, unknown> }>(
+          `/landings/${encodeURIComponent(draft.id)}/seo-pack`,
+        );
+        jsonLd = pack.json_ld;
+      }
+      await navigator.clipboard.writeText(JSON.stringify(jsonLd, null, 2));
+      setCopiedJsonLd(true);
+      flashStatus('Copied Schema.org JSON-LD');
+      setTimeout(() => setCopiedJsonLd(false), 1800);
+    } catch {
+      setErrorMessage('Could not copy JSON-LD to clipboard.');
+    }
+  }, [croAudit?.json_ld, draft, flashStatus]);
 
   const patchDraft = useCallback((updater: (prev: StudioLandingRecord) => StudioLandingRecord) => {
     setDraft((prev) => {
@@ -967,13 +1169,14 @@ export function AmazingLandingStudio() {
             <div
               role="tablist"
               aria-label="Landing Studio Inspector Tabs"
-              className="grid grid-cols-3 border-b border-[#CCD5D0] bg-[#E9EEEA]/60 p-1.5 dark:border-[#2A3E48] dark:bg-[#0E171C]"
+              className="grid grid-cols-4 gap-1 border-b border-[#CCD5D0] bg-[#E9EEEA]/60 p-1.5 dark:border-[#2A3E48] dark:bg-[#0E171C]"
             >
               {(
                 [
                   { id: 'design', label: 'Design', icon: Palette },
                   { id: 'generate', label: 'Generate', icon: Sparkles },
                   { id: 'embeds', label: 'Embeds', icon: Layers },
+                  { id: 'cro', label: 'CRO & SEO', icon: Gauge },
                 ] as const
               ).map((item) => {
                 const Icon = item.icon;
@@ -986,7 +1189,7 @@ export function AmazingLandingStudio() {
                     aria-selected={active}
                     onClick={() => setTab(item.id)}
                     className={cn(
-                      'inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors',
+                      'inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11px] font-semibold transition-colors',
                       active
                         ? 'bg-[#16232A] text-[#FFFFFF] dark:bg-[#C7DF4E] dark:text-[#16232A]'
                         : 'text-[#5B6B70] hover:text-[#16232A] dark:text-[#9FB0B5]',
@@ -1803,6 +2006,478 @@ export function AmazingLandingStudio() {
                       className="size-4 accent-[#16232A]"
                     />
                   </label>
+                </div>
+              ) : null}
+
+              {/* --------------------------------------------------------- */}
+              {/* TAB 4: CRO & AI-SEO AUDITOR                               */}
+              {/* --------------------------------------------------------- */}
+              {tab === 'cro' && draft ? (
+                <div className="grid gap-4" data-testid="cro-seo-inspector">
+                  {/* Live CRO Score Gauge Card */}
+                  <div className="rounded-xl border border-[#CCD5D0] bg-[#16232A] p-4 text-[#FFFFFF] dark:border-[#2A3E48]">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#C7DF4E]">
+                          7-Dimension CRO Audit
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[#A8B7BC]">
+                          Live score for /p/{draft.slug}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={croLoading}
+                        onClick={() => void runCroAudit(draft, false)}
+                        className="inline-flex h-7 items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 font-mono text-[10px] font-semibold text-[#E9EEEA] transition-colors hover:bg-white/20 disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={cn('size-3', croLoading && 'animate-spin')}
+                          aria-hidden="true"
+                        />
+                        <span>{croLoading ? 'Auditing...' : 'Refresh'}</span>
+                      </button>
+                    </div>
+
+                    {croError ? (
+                      <p className="mt-3 rounded-lg bg-[#FF9A62]/20 px-2.5 py-2 text-xs text-[#FF9A62]">
+                        {croError}
+                      </p>
+                    ) : null}
+
+                    {croAudit ? (
+                      <div className="mt-3 flex items-center gap-4">
+                        {/* Pure SVG Circular CRO Gauge */}
+                        {(() => {
+                          const score = croAudit.overall_score;
+                          const r = 34;
+                          const circ = 2 * Math.PI * r;
+                          const dashOffset = circ * (1 - Math.max(0, Math.min(100, score)) / 100);
+                          const strokeHex =
+                            score >= 80 ? '#C7DF4E' : score >= 62 ? '#FF9A62' : '#E06C5A';
+                          return (
+                            <svg
+                              viewBox="0 0 88 88"
+                              className="size-20 shrink-0"
+                              role="img"
+                              aria-label={`CRO score ${score} out of 100`}
+                            >
+                              <circle
+                                cx="44"
+                                cy="44"
+                                r={r}
+                                fill="none"
+                                stroke="rgba(233, 238, 234, 0.14)"
+                                strokeWidth="7"
+                              />
+                              <circle
+                                cx="44"
+                                cy="44"
+                                r={r}
+                                fill="none"
+                                stroke={strokeHex}
+                                strokeWidth="7"
+                                strokeLinecap="round"
+                                strokeDasharray={circ}
+                                strokeDashoffset={dashOffset}
+                                transform="rotate(-90 44 44)"
+                              />
+                              <text
+                                x="44"
+                                y="43"
+                                textAnchor="middle"
+                                fill="#FFFFFF"
+                                fontSize="20"
+                                fontWeight="700"
+                                fontFamily="ui-monospace, monospace"
+                              >
+                                {score}
+                              </text>
+                              <text
+                                x="44"
+                                y="57"
+                                textAnchor="middle"
+                                fill="#A8B7BC"
+                                fontSize="9"
+                                fontWeight="600"
+                                fontFamily="ui-monospace, monospace"
+                              >
+                                GRADE {croAudit.grade}
+                              </text>
+                            </svg>
+                          );
+                        })()}
+
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded-[6px] bg-[#C7DF4E] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#16232A]">
+                              Value {liveValueEquation.ratio}x
+                            </span>
+                            <span
+                              className={cn(
+                                'rounded-[6px] px-1.5 py-0.5 font-mono text-[10px] font-bold',
+                                croAudit.ai_tells.clean
+                                  ? 'bg-white/15 text-[#C7DF4E]'
+                                  : 'bg-[#FF9A62] text-[#16232A]',
+                              )}
+                            >
+                              {croAudit.ai_tells.clean
+                                ? '0 AI Tells'
+                                : `${croAudit.ai_tells.total_count} AI Tells`}
+                            </span>
+                          </div>
+                          <p className="text-[11px] leading-relaxed text-[#E9EEEA]/85">
+                            {croAudit.overall_score >= 84
+                              ? 'Publication-ready conversion hierarchy and structured proof.'
+                              : 'Apply the prioritized quick wins below to lift executive conversion.'}
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-3 py-4 text-center font-mono text-xs text-[#A8B7BC]">
+                        Running 7-dimension CRO audit...
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 7 Dimension Bars */}
+                  {croAudit ? (
+                    <div className="grid gap-2.5 rounded-xl border border-[#CCD5D0] bg-[#E9EEEA]/45 p-3.5 dark:border-[#2A3E48] dark:bg-[#0E171C]">
+                      <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]">
+                        7 CRO Dimensions
+                      </p>
+                      <div className="grid gap-2.5">
+                        {croAudit.dimensions.map((dim) => {
+                          const barColor =
+                            dim.score >= 82
+                              ? '#C7DF4E'
+                              : dim.score >= 64
+                                ? '#FF9A62'
+                                : '#D9534F';
+                          return (
+                            <div key={dim.id} className="grid gap-1">
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="truncate font-semibold text-[#16232A] dark:text-[#E9EEEA]">
+                                  {dim.label}
+                                </span>
+                                <span className="shrink-0 font-mono text-[10px] font-bold tabular-nums text-[#16232A] dark:text-[#C7DF4E]">
+                                  {dim.score}
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#CCD5D0]/80 dark:bg-[#1E3039]">
+                                <div
+                                  className="h-full rounded-full transition-all duration-300"
+                                  style={{
+                                    width: `${Math.max(4, Math.min(100, dim.score))}%`,
+                                    backgroundColor: barColor,
+                                  }}
+                                />
+                              </div>
+                              <p className="text-[10px] leading-snug text-[#5B6B70] dark:text-[#9FB0B5]">
+                                {dim.summary}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Seven Sweeps + Structural AI-Tell Scan Pills */}
+                  {croAudit ? (
+                    <div className="grid gap-3 rounded-xl border border-[#CCD5D0] bg-[#E9EEEA]/45 p-3.5 dark:border-[#2A3E48] dark:bg-[#0E171C]">
+                      <div>
+                        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]">
+                          Seven Sweeps Copy Pass
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {croAudit.seven_sweeps.map((sw) => (
+                            <span
+                              key={sw.id}
+                              title={sw.note}
+                              className={cn(
+                                'inline-flex items-center gap-1 rounded-[6px] border px-2 py-0.5 font-mono text-[10px] font-semibold',
+                                sw.passed
+                                  ? 'border-[#16232A]/15 bg-[#C7DF4E]/35 text-[#16232A] dark:border-[#C7DF4E]/35 dark:bg-[#C7DF4E]/15 dark:text-[#C7DF4E]'
+                                  : 'border-[#FF9A62]/60 bg-[#FF9A62]/20 text-[#16232A] dark:text-[#FF9A62]',
+                              )}
+                            >
+                              <span>{sw.passed ? '✓' : '!'}</span>
+                              <span>{sw.label}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="border-t border-[#CCD5D0] pt-3 dark:border-[#2A3E48]">
+                        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]">
+                          Structural AI-Tell Scan
+                        </p>
+                        {croAudit.ai_tells.clean ? (
+                          <div className="mt-2 flex items-center gap-2 rounded-lg border border-[#16232A]/15 bg-[#C7DF4E]/30 px-2.5 py-2 text-[11px] font-semibold text-[#16232A] dark:border-[#C7DF4E]/30 dark:bg-[#C7DF4E]/15 dark:text-[#C7DF4E]">
+                            <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
+                            <span>Clean editorial copy. Zero structural AI tells detected.</span>
+                          </div>
+                        ) : (
+                          <div className="mt-2 grid gap-1.5">
+                            <div className="flex flex-wrap gap-1.5">
+                              {croAudit.ai_tells.findings.map((finding) => (
+                                <span
+                                  key={finding.kind}
+                                  title={finding.suggestion}
+                                  className="inline-flex items-center gap-1 rounded-[6px] bg-[#FF9A62]/25 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#16232A] dark:text-[#FF9A62]"
+                                >
+                                  <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
+                                  <span>
+                                    {finding.label} ({finding.count})
+                                  </span>
+                                </span>
+                              ))}
+                            </div>
+                            {croAudit.ai_tells.findings.slice(0, 2).map((finding) => (
+                              <p
+                                key={`${finding.kind}-tip`}
+                                className="text-[10px] leading-snug text-[#5B6B70] dark:text-[#9FB0B5]"
+                              >
+                                <strong className="text-[#16232A] dark:text-[#E9EEEA]">
+                                  {finding.label}:
+                                </strong>{' '}
+                                {finding.suggestion}
+                              </p>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Interactive Value Equation Sliders */}
+                  <div className="grid gap-3 rounded-xl border border-[#CCD5D0] bg-[#E9EEEA]/45 p-3.5 dark:border-[#2A3E48] dark:bg-[#0E171C]">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]">
+                          Value Equation Estimator
+                        </p>
+                        <p className="mt-0.5 font-mono text-[10px] text-[#5B6B70]">
+                          ({veDream} x {veLikelihood}) / ({veTimeDelay} x {veEffort}) ={' '}
+                          <strong className="text-[#16232A] dark:text-[#C7DF4E]">
+                            {liveValueEquation.ratio}x
+                          </strong>
+                        </p>
+                      </div>
+                      <span className="rounded-[6px] bg-[#16232A] px-2 py-1 font-mono text-xs font-bold tabular-nums text-[#C7DF4E]">
+                        {liveValueEquation.score}/100
+                      </span>
+                    </div>
+
+                    <div className="grid gap-2.5">
+                      {(
+                        [
+                          {
+                            id: 've-dream',
+                            label: 'Dream Outcome (higher is better)',
+                            val: veDream,
+                            set: setVeDream,
+                          },
+                          {
+                            id: 've-likelihood',
+                            label: 'Perceived Likelihood (higher is better)',
+                            val: veLikelihood,
+                            set: setVeLikelihood,
+                          },
+                          {
+                            id: 've-time',
+                            label: 'Time Delay (lower is better)',
+                            val: veTimeDelay,
+                            set: setVeTimeDelay,
+                          },
+                          {
+                            id: 've-effort',
+                            label: 'Effort & Friction (lower is better)',
+                            val: veEffort,
+                            set: setVeEffort,
+                          },
+                        ] as const
+                      ).map((slider) => (
+                        <div key={slider.id} className="grid gap-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <label
+                              htmlFor={slider.id}
+                              className="font-medium text-[#16232A] dark:text-[#E9EEEA]"
+                            >
+                              {slider.label}
+                            </label>
+                            <span className="font-mono text-[11px] font-bold tabular-nums text-[#16232A] dark:text-[#C7DF4E]">
+                              {slider.val}/10
+                            </span>
+                          </div>
+                          <input
+                            id={slider.id}
+                            type="range"
+                            min={1}
+                            max={10}
+                            step={1}
+                            value={slider.val}
+                            onChange={(e) => {
+                              slider.set(Number(e.target.value));
+                              setVeTouched(true);
+                            }}
+                            className="h-1.5 w-full cursor-pointer accent-[#C7DF4E]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+
+                    <p className="rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-2.5 py-1.5 text-[10px] leading-snug text-[#5B6B70] dark:border-[#2A3E48] dark:bg-[#16232A] dark:text-[#A8B7BC]">
+                      <strong className="text-[#16232A] dark:text-[#FFFFFF]">
+                        Binding Lever:
+                      </strong>{' '}
+                      {liveValueEquation.bindingLabel}
+                    </p>
+                  </div>
+
+                  {/* Prioritized Quick Wins & High-Impact Fixes */}
+                  {croAudit ? (
+                    <div className="grid gap-2.5 rounded-xl border border-[#CCD5D0] bg-[#E9EEEA]/45 p-3.5 dark:border-[#2A3E48] dark:bg-[#0E171C]">
+                      <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]">
+                        Prioritized Quick Wins ({croAudit.quick_wins.length})
+                      </p>
+                      <div className="grid gap-2">
+                        {croAudit.quick_wins.map((win, idx) => (
+                          <div
+                            key={`qw_${idx}`}
+                            className="rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] p-2.5 dark:border-[#2A3E48] dark:bg-[#16232A]"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="text-xs font-bold text-[#16232A] dark:text-[#FFFFFF]">
+                                {win.title}
+                              </p>
+                              <span className="shrink-0 rounded bg-[#C7DF4E] px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-[#16232A]">
+                                {win.effort}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[11px] leading-snug text-[#5B6B70] dark:text-[#A8B7BC]">
+                              {win.detail}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+
+                      {croAudit.high_impact_fixes.length > 0 ? (
+                        <div className="border-t border-[#CCD5D0] pt-2.5 dark:border-[#2A3E48]">
+                          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]">
+                            High-Impact Fixes ({croAudit.high_impact_fixes.length})
+                          </p>
+                          <div className="mt-2 grid gap-2">
+                            {croAudit.high_impact_fixes.slice(0, 3).map((fix, idx) => (
+                              <div
+                                key={`hif_${idx}`}
+                                className="rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] p-2.5 dark:border-[#2A3E48] dark:bg-[#16232A]"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="text-xs font-semibold text-[#16232A] dark:text-[#FFFFFF]">
+                                    {fix.title}
+                                  </p>
+                                  <span className="shrink-0 rounded bg-[#FF9A62]/30 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-[#16232A] dark:text-[#FF9A62]">
+                                    {fix.impact}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-[11px] leading-snug text-[#5B6B70] dark:text-[#A8B7BC]">
+                                  {fix.detail}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {/* AI-SEO Pack: /llms.txt + JSON-LD */}
+                  <div className="grid gap-2.5 rounded-xl border border-[#CCD5D0] bg-[#E9EEEA]/45 p-3.5 dark:border-[#2A3E48] dark:bg-[#0E171C]">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5B6B70]">
+                        AI-SEO &amp; Structured Data
+                      </p>
+                      <a
+                        href={`/p/${encodeURIComponent(draft.slug)}/llms.txt`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-[#16232A] underline dark:text-[#C7DF4E]"
+                      >
+                        <span>Open /llms.txt</span>
+                        <ExternalLink className="size-2.5" aria-hidden="true" />
+                      </a>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyLlmsTxt()}
+                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#16232A] px-3 text-xs font-semibold text-[#FFFFFF] transition-opacity hover:opacity-90 dark:bg-[#C7DF4E] dark:text-[#16232A]"
+                      >
+                        {copiedLlms ? (
+                          <>
+                            <Check className="size-3.5" aria-hidden="true" />
+                            <span>Copied /p/{draft.slug}/llms.txt</span>
+                          </>
+                        ) : (
+                          <>
+                            <FileCode2 className="size-3.5" aria-hidden="true" />
+                            <span className="truncate">Copy /p/{draft.slug}/llms.txt</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyJsonLd()}
+                        className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[#CCD5D0] bg-[#FFFFFF] px-3 text-xs font-semibold text-[#16232A] transition-colors hover:border-[#16232A] hover:bg-[#E9EEEA] dark:border-[#2A3E48] dark:bg-[#16232A] dark:text-[#E9EEEA]"
+                      >
+                        {copiedJsonLd ? (
+                          <>
+                            <Check className="size-3.5" aria-hidden="true" />
+                            <span>Copied JSON-LD Schema</span>
+                          </>
+                        ) : (
+                          <>
+                            <Code2 className="size-3.5" aria-hidden="true" />
+                            <span>Copy JSON-LD (Org + Product + FAQ)</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1 font-mono text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSeoPreviewKind((k) => (k === 'llms' ? 'none' : 'llms'))
+                        }
+                        className="text-[#5B6B70] underline hover:text-[#16232A] dark:text-[#9FB0B5] dark:hover:text-[#FFFFFF]"
+                      >
+                        {seoPreviewKind === 'llms' ? 'Hide' : 'Preview'} llms.txt
+                      </button>
+                      <span className="text-[#CCD5D0]">·</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSeoPreviewKind((k) => (k === 'jsonld' ? 'none' : 'jsonld'))
+                        }
+                        className="text-[#5B6B70] underline hover:text-[#16232A] dark:text-[#9FB0B5] dark:hover:text-[#FFFFFF]"
+                      >
+                        {seoPreviewKind === 'jsonld' ? 'Hide' : 'Preview'} JSON-LD
+                      </button>
+                    </div>
+
+                    {seoPreviewKind !== 'none' && croAudit ? (
+                      <pre className="max-h-48 overflow-auto rounded-lg border border-[#CCD5D0] bg-[#16232A] p-2.5 font-mono text-[10px] leading-relaxed text-[#E9EEEA] dark:border-[#2A3E48]">
+                        {seoPreviewKind === 'llms'
+                          ? croAudit.llms_txt ?? ''
+                          : JSON.stringify(croAudit.json_ld ?? {}, null, 2)}
+                      </pre>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
             </div>

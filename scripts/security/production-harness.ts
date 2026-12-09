@@ -1429,6 +1429,265 @@ async function runGate7(accountA: AuthenticatedClient, opts: CliOptions): Promis
   };
 }
 
+// ============================================================================
+// Gate 8: Cross-Repo 1000x Capabilities Verification
+// ============================================================================
+async function runGate8(accountA: AuthenticatedClient, opts: CliOptions): Promise<GateReport> {
+  const started = performance.now();
+
+  // 1. Real Binary Sealed PDF (mandoc)
+  let signToken = 'rain_spendesk_dpa_sent_2026';
+  const envListRes = await accountA.request('GET', '/api/v2/gtm/sign/envelopes');
+  const envListObj = asRecord(envListRes.json);
+  const envelopes = Array.isArray(envListObj?.['envelopes']) ? envListObj['envelopes'] : [];
+  for (const rawEnv of envelopes) {
+    const envRec = asRecord(rawEnv);
+    if (!envRec || envRec['status'] === 'draft' || envRec['status'] === 'voided') continue;
+    const signers = Array.isArray(envRec['signers']) ? envRec['signers'] : [];
+    for (const rawSigner of signers) {
+      const signer = asRecord(rawSigner);
+      if (typeof signer?.['token'] === 'string' && signer['token'].length >= 12) {
+        signToken = signer['token'];
+        break;
+      }
+    }
+    if (signToken !== 'rain_spendesk_dpa_sent_2026') break;
+  }
+
+  const pdfResp = await rawFetch(
+    `${opts.target}/api/public/sign/${encodeURIComponent(signToken)}/sealed-pdf`,
+    { method: 'GET' },
+  );
+  const pdfBytes = pdfResp.bytes;
+  const pdfHead = new TextDecoder('latin1').decode(pdfBytes.subarray(0, 8));
+  const pdfTail = new TextDecoder('latin1').decode(
+    pdfBytes.subarray(Math.max(0, pdfBytes.length - 32)),
+  );
+  const sealedPdfOk =
+    pdfResp.status === 200 &&
+    (pdfResp.headers.get('content-type') ?? '').includes('application/pdf') &&
+    pdfHead.startsWith('%PDF-') &&
+    pdfTail.includes('%%EOF');
+
+  // 2. Account Org Chart + Binary .xlsx (teams-org-chart) + Live Recon (ai-sales-team / teardown)
+  const cosRes = await accountA.request('GET', '/api/v2/gtm/crm/companies');
+  const companies = Array.isArray(cosRes.json) ? cosRes.json : [];
+  const firstCompany = asRecord(companies[0]);
+  const companyId = typeof firstCompany?.['id'] === 'string' ? firstCompany['id'] : '';
+
+  let orgChartOk = false;
+  let orgXlsxOk = false;
+  let reconOk = false;
+  if (companyId) {
+    const [orgRes, reconRes, xlsxRes] = await Promise.all([
+      accountA.request('GET', `/api/v2/gtm/crm/companies/${encodeURIComponent(companyId)}/org-chart`),
+      accountA.request('POST', `/api/v2/gtm/crm/companies/${encodeURIComponent(companyId)}/recon`, {
+        json: {},
+      }),
+      accountA.request(
+        'GET',
+        `/api/v2/gtm/crm/companies/${encodeURIComponent(companyId)}/org-chart.xlsx`,
+      ),
+    ]);
+    const orgObj = asRecord(orgRes.json);
+    const orgInner = asRecord(orgObj?.['org_chart']);
+    orgChartOk =
+      orgRes.status === 200 &&
+      Array.isArray(orgInner?.['nodes']) &&
+      asRecord(orgInner?.['buying_committee']) !== null;
+
+    const reconObj = asRecord(reconRes.json);
+    const auditObj = asRecord(reconObj?.['audit']);
+    reconOk =
+      reconRes.status === 200 &&
+      asRecord(auditObj?.['bant']) !== null &&
+      asRecord(auditObj?.['meddic']) !== null &&
+      typeof auditObj?.['grade'] === 'string';
+
+    const xlsxBytes = xlsxRes.bytes;
+    orgXlsxOk =
+      xlsxRes.status === 200 &&
+      xlsxBytes.length > 200 &&
+      xlsxBytes[0] === 0x50 &&
+      xlsxBytes[1] === 0x4b &&
+      xlsxBytes[2] === 0x03 &&
+      xlsxBytes[3] === 0x04;
+  }
+
+  // 3. Rain Advisory Council + 32 Playbooks + Brand Context + A/B Calculator
+  const [personasRes, deliberateRes, skillsRes, brandCtxRes, abRes] = await Promise.all([
+    accountA.request('GET', '/api/v2/gtm/council/personas'),
+    accountA.request('POST', '/api/v2/gtm/council/deliberate', {
+      json: {
+        question: 'Should Rain prioritize mid-market fintech CFOs with sovereign proof rooms in Q3?',
+        mode: 'quick',
+        triad: 'gtm_positioning',
+        use_marketing_context: true,
+      },
+    }),
+    accountA.request('GET', '/api/v2/gtm/skills'),
+    accountA.request('GET', '/api/v2/gtm/workspace/marketing-context'),
+    accountA.request('POST', '/api/v2/gtm/skills/ab-calculator', {
+      json: { baseline_rate: 0.05, min_detectable_effect_rel: 0.2, daily_visitors: 500 },
+    }),
+  ]);
+
+  const personasObj = asRecord(personasRes.json);
+  const deliberateObj = asRecord(deliberateRes.json);
+  const skillsObj = asRecord(skillsRes.json);
+  const cachedSkills = Array.isArray(skillsObj?.['cached_skills']) ? skillsObj['cached_skills'] : [];
+  const brandCtxObj = asRecord(brandCtxRes.json);
+  const abObj = asRecord(abRes.json);
+
+  const councilOk =
+    personasRes.status === 200 &&
+    Array.isArray(personasObj?.['personas']) &&
+    personasObj['personas'].length === 12 &&
+    (deliberateRes.status === 200 || deliberateRes.status === 201) &&
+    asRecord(deliberateObj?.['enforcement_scan']) !== null &&
+    typeof deliberateObj?.['verdict_headline'] === 'string' &&
+    deliberateObj['verdict_headline'].length > 5;
+
+  const playbooksAndAbOk =
+    skillsRes.status === 200 &&
+    cachedSkills.length >= 32 &&
+    brandCtxRes.status === 200 &&
+    asRecord(brandCtxObj?.['product_overview']) !== null &&
+    abRes.status === 200 &&
+    typeof abObj?.['sample_per_arm'] === 'number' &&
+    (abObj['sample_per_arm'] as number) > 0;
+
+  // 4. Landing CRO 7-Dimension Audit + AI-SEO /llms.txt
+  const landingsRes = await accountA.request('GET', '/api/v2/gtm/landings');
+  const landingsObj = asRecord(landingsRes.json);
+  const landingsArr = Array.isArray(landingsRes.json)
+    ? landingsRes.json
+    : Array.isArray(landingsObj?.['items'])
+      ? (landingsObj['items'] as unknown[])
+      : Array.isArray(landingsObj?.['landings'])
+        ? (landingsObj['landings'] as unknown[])
+        : [];
+  const firstLanding = asRecord(landingsArr[0]);
+  const landingId = typeof firstLanding?.['id'] === 'string' ? firstLanding['id'] : '';
+
+  const [croRes, llmsRes] = await Promise.all([
+    landingId
+      ? accountA.request('POST', `/api/v2/gtm/landings/${encodeURIComponent(landingId)}/cro-audit`, {
+          json: {},
+        })
+      : Promise.resolve({ status: 404, json: null, text: '', latencyMs: 0, headers: new Headers() }),
+    rawFetch(`${opts.target}/api/public/studio-landings/rain-northwind-cloud/llms.txt`, {
+      method: 'GET',
+    }),
+  ]);
+  const croObj = asRecord(croRes.json);
+  const croAndLlmsOk =
+    croRes.status === 200 &&
+    typeof croObj?.['overall_score'] === 'number' &&
+    Array.isArray(croObj?.['dimensions']) &&
+    croObj['dimensions'].length === 7 &&
+    llmsRes.status === 200 &&
+    llmsRes.text.includes('# Rain');
+
+  // 5. V3 Outbound Firewall + Voice Fingerprint + LinkedIn Content Studio
+  const [fwRes, contentRes] = await Promise.all([
+    accountA.request('POST', '/api/v2/gtm/voice/firewall-check', {
+      json: {
+        subject: 'Quick note',
+        body: "It's not just software, it's a paradigm shift. Let's delve into synergy.",
+        channel: 'email',
+        recipient_city: 'Paris',
+      },
+    }),
+    accountA.request('POST', '/api/v2/gtm/linkedin/content/draft', {
+      json: {
+        topic: 'Why European CROs replace static slide decks with live sovereign proof rooms',
+        formula_id: 'contrarian_hook',
+      },
+    }),
+  ]);
+  const fwObj = asRecord(fwRes.json);
+  const fwInner = asRecord(fwObj?.['firewall']);
+  const fwWindow = asRecord(fwObj?.['send_window']);
+  const contentObj = asRecord(contentRes.json);
+  const voiceAndFirewallOk =
+    fwRes.status === 200 &&
+    fwInner?.['ok'] === false &&
+    fwWindow?.['timezone'] === 'Europe/Paris' &&
+    contentRes.status === 200 &&
+    Array.isArray(contentObj?.['hooks']) &&
+    contentObj['hooks'].length >= 3 &&
+    typeof contentObj?.['post'] === 'string' &&
+    asRecord(contentObj?.['judge']) !== null;
+
+  // 6. Booking v2 Slot Troubleshooter + Temporary Slot Hold
+  const [troubleRes, pubBookRes] = await Promise.all([
+    accountA.request('GET', '/api/v2/gtm/scheduling/pools/founders-discovery/troubleshoot'),
+    rawFetch(`${opts.target}/api/public/book/founders-discovery`, { method: 'GET' }),
+  ]);
+  const troubleObj = asRecord(troubleRes.json);
+  const pubBookObj = asRecord(pubBookRes.json);
+  const pubSlots = Array.isArray(pubBookObj?.['slots']) ? pubBookObj['slots'] : [];
+  const lastSlot = asRecord(pubSlots[pubSlots.length - 1]);
+  const holdStart = typeof lastSlot?.['start_at'] === 'string' ? lastSlot['start_at'] : '';
+  let holdOk = false;
+  if (holdStart) {
+    const holdRes = await rawFetch(`${opts.target}/api/public/book/founders-discovery/hold`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: new URL(opts.target).origin,
+        'X-Vision-Request': '1',
+      },
+      body: JSON.stringify({
+        start_at: holdStart,
+        holder_token: `harness_hold_${randomUUID().slice(0, 8)}`,
+      }),
+    });
+    const holdObj = asRecord(holdRes.json);
+    holdOk =
+      (holdRes.status === 200 || holdRes.status === 201) &&
+      typeof holdObj?.['hold_id'] === 'string' &&
+      holdObj['hold_id'].length > 0;
+  }
+  const bookingV2Ok =
+    troubleRes.status === 200 && Array.isArray(troubleObj?.['slots']) && holdOk;
+
+  const pass =
+    sealedPdfOk &&
+    orgChartOk &&
+    orgXlsxOk &&
+    reconOk &&
+    councilOk &&
+    playbooksAndAbOk &&
+    croAndLlmsOk &&
+    voiceAndFirewallOk &&
+    bookingV2Ok;
+
+  return {
+    gate: 8,
+    name: 'Cross-Repo 1000x Capabilities Verification',
+    pass,
+    durationMs: performance.now() - started,
+    metrics: {
+      sealedPdfOk,
+      pdfBytes: pdfBytes.length,
+      orgChartOk,
+      orgXlsxOk,
+      reconOk,
+      councilOk,
+      playbooksCount: cachedSkills.length,
+      playbooksAndAbOk,
+      croAndLlmsOk,
+      voiceAndFirewallOk,
+      bookingV2Ok,
+    },
+    detail: pass
+      ? `Verified live sealed PDF (${pdfBytes.length}B), Org Chart + .xlsx + Recon, 12-persona Advisory Council, ${cachedSkills.length} Rain Playbooks + Brand Context + A/B calc, 7-dim CRO + /llms.txt, V3 Firewall + Content Studio, and Booking v2 Hold/Troubleshooter.`
+      : 'One or more cross-repo 1000x live capability checks failed; inspect metrics.',
+  };
+}
+
 function writeJsonReport(
   reportPath: string | null,
   opts: CliOptions,
@@ -1459,7 +1718,7 @@ async function main(): Promise<void> {
   const passcode = process.env['ELEPHANT_PASSCODE']?.trim() || '';
 
   console.log('========================================================================');
-  console.log('Elephant Production Verification Harness (7 Gates)');
+  console.log('Elephant Production Verification Harness (8 Gates)');
   console.log(`Target      : ${opts.target}`);
   console.log(`Account A   : ${accountAEmail}`);
   console.log(`Account B   : ${accountBEmail}`);
@@ -1477,7 +1736,7 @@ async function main(): Promise<void> {
 
   if (!passcode) {
     const missingPasscodeMsg =
-      'ELEPHANT_PASSCODE environment variable is required to execute authenticated Gates 2-7.';
+      'ELEPHANT_PASSCODE environment variable is required to execute authenticated Gates 2-8.';
     console.error(`\n[FAIL] ${missingPasscodeMsg}`);
     for (const [gate, name] of [
       [2, 'Two-Real-Account Isolation & Secret Redaction'],
@@ -1486,6 +1745,7 @@ async function main(): Promise<void> {
       [5, 'Live Kill-Switch & Recovery Toggle Drill'],
       [6, 'Verified Backup Export, Tamper Rejection & Dry-Run Restore Drill'],
       [7, 'Shadow Traffic Replay & Concurrency Stress Test'],
+      [8, 'Cross-Repo 1000x Capabilities Verification'],
     ] as const) {
       gates.push({
         gate,
@@ -1565,6 +1825,12 @@ async function main(): Promise<void> {
   );
   gates.push(gate7);
   printGate(gate7);
+
+  const gate8 = await runSafe(8, 'Cross-Repo 1000x Capabilities Verification', () =>
+    runGate8(accountA, opts),
+  );
+  gates.push(gate8);
+  printGate(gate8);
 
   const passedCount = gates.filter((g) => g.pass).length;
   const overallPass = passedCount === gates.length;

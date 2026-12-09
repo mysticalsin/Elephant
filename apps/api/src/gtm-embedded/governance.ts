@@ -6,11 +6,13 @@ import {
   appendAudit,
   deleteRecord,
   ensureSchema,
+  getMeta,
   getRecord,
   listRecords,
   newPrefixedId,
   nowIso,
   putRecord,
+  setMeta,
   verifyAuditChain,
 } from './store.js';
 
@@ -1053,6 +1055,253 @@ function isValidBackupAuditRow(row: unknown): row is BackupAuditRow {
   );
 }
 
+export const ERASURE_TOMBSTONES_META_KEY = '_erasure_tombstones_v1';
+
+export type ErasureTombstoneKind = 'gdpr_email' | 'revoked_token_hash';
+
+export interface ErasureTombstoneEntry {
+  kind: ErasureTombstoneKind;
+  hash: string;
+  recorded_at: string;
+}
+
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
+
+async function normalizeTombstoneHash(raw: string): Promise<string> {
+  const cleaned = raw.trim().toLowerCase();
+  if (!cleaned) {
+    throw new GovernanceHttpError(400, 'validation_error', 'Erasure tombstone hash is required.');
+  }
+  if (SHA256_HEX_RE.test(cleaned)) {
+    return cleaned;
+  }
+  return sha256Hex(cleaned);
+}
+
+function parseTombstonesJson(raw: string | null | undefined): ErasureTombstoneEntry[] {
+  if (!raw || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const out: ErasureTombstoneEntry[] = [];
+    for (const item of parsed) {
+      if (typeof item === 'string') {
+        const cleaned = item.trim().toLowerCase();
+        if (SHA256_HEX_RE.test(cleaned)) {
+          // Bare 64-hex SHA-256 string: enforce for both email and token tombstones
+          out.push({ kind: 'gdpr_email', hash: cleaned, recorded_at: new Date(0).toISOString() });
+          out.push({
+            kind: 'revoked_token_hash',
+            hash: cleaned,
+            recorded_at: new Date(0).toISOString(),
+          });
+        }
+        continue;
+      }
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const obj = item as Record<string, unknown>;
+      const kind = obj.kind;
+      const hash = typeof obj.hash === 'string' ? obj.hash.trim().toLowerCase() : '';
+      if (
+        (kind !== 'gdpr_email' && kind !== 'revoked_token_hash') ||
+        !SHA256_HEX_RE.test(hash)
+      ) {
+        continue;
+      }
+      const recordedAt =
+        typeof obj.recorded_at === 'string' && obj.recorded_at.trim()
+          ? obj.recorded_at.trim()
+          : new Date(0).toISOString();
+      out.push({ kind, hash, recorded_at: recordedAt });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function mergeTombstones(
+  existing: readonly ErasureTombstoneEntry[],
+  incoming: readonly ErasureTombstoneEntry[],
+): ErasureTombstoneEntry[] {
+  const byKey = new Map<string, ErasureTombstoneEntry>();
+  for (const entry of [...existing, ...incoming]) {
+    const key = `${entry.kind}:${entry.hash}`;
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, entry);
+    } else if (entry.recorded_at && prev.recorded_at && entry.recorded_at < prev.recorded_at) {
+      byKey.set(key, entry);
+    }
+  }
+  return [...byKey.values()].sort(
+    (a, b) => a.kind.localeCompare(b.kind) || a.hash.localeCompare(b.hash),
+  );
+}
+
+/**
+ * Persists an immutable anti-resurrection erasure tombstone under `_gtm_edge_meta`
+ * key `_erasure_tombstones_v1`. Stores only SHA-256 hashes (never raw PII) and appends
+ * a tamper-evident audit entry.
+ */
+export async function recordErasureTombstone(
+  d1: D1Database,
+  tenantId: string,
+  input: {
+    kind: ErasureTombstoneKind;
+    hash: string;
+    actorId: string;
+    nowMs: number;
+  },
+): Promise<{
+  recorded: boolean;
+  tombstone: ErasureTombstoneEntry;
+  total_tombstones: number;
+}> {
+  await ensureSchema(d1);
+  const normalizedHash = await normalizeTombstoneHash(input.hash);
+  const nowStr = nowIso(input.nowMs);
+  const existing = parseTombstonesJson(await getMeta(d1, tenantId, ERASURE_TOMBSTONES_META_KEY));
+
+  const alreadyPresent = existing.some(
+    (entry) => entry.kind === input.kind && entry.hash === normalizedHash,
+  );
+  const tombstone: ErasureTombstoneEntry = {
+    kind: input.kind,
+    hash: normalizedHash,
+    recorded_at: nowStr,
+  };
+  const merged = mergeTombstones(existing, [tombstone]);
+
+  await setMeta(d1, tenantId, ERASURE_TOMBSTONES_META_KEY, JSON.stringify(merged));
+
+  await appendAudit(d1, {
+    tenantId,
+    action: 'ops.erasure_tombstone_recorded',
+    actorId: input.actorId,
+    entityType: 'erasure_tombstone',
+    entityId: `${input.kind}:${normalizedHash.slice(0, 16)}`,
+    payload: {
+      kind: input.kind,
+      hash_sha256: normalizedHash,
+      already_present: alreadyPresent,
+      total_tombstones: merged.length,
+    },
+    createdAt: nowStr,
+  });
+
+  return {
+    recorded: !alreadyPresent,
+    tombstone,
+    total_tombstones: merged.length,
+  };
+}
+
+async function filterRestoredRecordsByTombstones(
+  records: readonly BackupRecordRow[],
+  tombstones: readonly ErasureTombstoneEntry[],
+): Promise<{ filteredRecords: BackupRecordRow[]; tombstonesEnforced: number }> {
+  if (tombstones.length === 0) {
+    return { filteredRecords: [...records], tombstonesEnforced: 0 };
+  }
+
+  const gdprEmailHashes = new Set<string>();
+  const revokedTokenHashes = new Set<string>();
+  for (const entry of tombstones) {
+    if (entry.kind === 'gdpr_email') {
+      gdprEmailHashes.add(entry.hash);
+    } else if (entry.kind === 'revoked_token_hash') {
+      revokedTokenHashes.add(entry.hash);
+    }
+  }
+
+  const filteredRecords: BackupRecordRow[] = [];
+  let tombstonesEnforced = 0;
+
+  for (const row of records) {
+    if (
+      row.collection !== 'contacts' &&
+      row.collection !== 'suppressions' &&
+      row.collection !== 'linkedin_tokens'
+    ) {
+      filteredRecords.push(row);
+      continue;
+    }
+
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      const obj = JSON.parse(row.data_json) as unknown;
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+        parsed = obj as Record<string, unknown>;
+      }
+    } catch {
+      parsed = null;
+    }
+
+    if (!parsed) {
+      filteredRecords.push(row);
+      continue;
+    }
+
+    let tombstoned = false;
+
+    if (row.collection === 'contacts' && gdprEmailHashes.size > 0) {
+      const candidates = [parsed.primary_email, parsed.email];
+      for (const candidate of candidates) {
+        if (typeof candidate === 'string' && candidate.trim()) {
+          const emailHash = await sha256Hex(candidate.trim().toLowerCase());
+          if (gdprEmailHashes.has(emailHash)) {
+            tombstoned = true;
+            break;
+          }
+        }
+      }
+    } else if (row.collection === 'suppressions' && gdprEmailHashes.size > 0) {
+      const candidates = [parsed.value_normalized, parsed.email, parsed.value];
+      for (const candidate of candidates) {
+        if (typeof candidate === 'string' && candidate.trim()) {
+          const valHash = await sha256Hex(candidate.trim().toLowerCase());
+          if (gdprEmailHashes.has(valHash)) {
+            tombstoned = true;
+            break;
+          }
+        }
+      }
+    } else if (row.collection === 'linkedin_tokens') {
+      if (revokedTokenHashes.size > 0) {
+        if (typeof parsed.token_hash === 'string' && parsed.token_hash.trim()) {
+          const normHash = parsed.token_hash.trim().toLowerCase();
+          if (revokedTokenHashes.has(normHash)) {
+            tombstoned = true;
+          }
+        }
+        if (!tombstoned && typeof parsed.token === 'string' && parsed.token.trim()) {
+          const hashedToken = await sha256Hex(parsed.token.trim());
+          if (revokedTokenHashes.has(hashedToken)) {
+            tombstoned = true;
+          }
+        }
+      }
+      if (!tombstoned && gdprEmailHashes.size > 0) {
+        if (typeof parsed.user_email === 'string' && parsed.user_email.trim()) {
+          const userEmailHash = await sha256Hex(parsed.user_email.trim().toLowerCase());
+          if (gdprEmailHashes.has(userEmailHash)) {
+            tombstoned = true;
+          }
+        }
+      }
+    }
+
+    if (tombstoned) {
+      tombstonesEnforced += 1;
+    } else {
+      filteredRecords.push(row);
+    }
+  }
+
+  return { filteredRecords, tombstonesEnforced };
+}
+
 /**
  * Handles `/ops/*` governance endpoints under `/api/v2/gtm/ops/*`.
  * Authenticated users may read `/ops/health`, `/ops/my-quota`, and `/ops/flags`.
@@ -1620,9 +1869,36 @@ export async function handleOpsGovernanceRoute(opts: {
       );
     }
 
+    await ensureSchema(d1);
+
+    // Anti-resurrection erasure tombstone enforcement:
+    // Read live tombstones BEFORE wiping tenant tables, merge with snapshot tombstones,
+    // purge matching contacts / suppressions / linkedin_tokens, and persist the union.
+    const liveTombstones = parseTombstonesJson(
+      await getMeta(d1, tenantId, ERASURE_TOMBSTONES_META_KEY),
+    );
+    const snapshotTombstoneRow = meta.find((row) => row.key === ERASURE_TOMBSTONES_META_KEY);
+    const snapshotTombstones = parseTombstonesJson(snapshotTombstoneRow?.value);
+    const mergedTombstones = mergeTombstones(liveTombstones, snapshotTombstones);
+
+    const { filteredRecords, tombstonesEnforced } = await filterRestoredRecordsByTombstones(
+      records,
+      mergedTombstones,
+    );
+
+    const restoredMeta: BackupMetaRow[] = meta.filter(
+      (row) => row.key !== ERASURE_TOMBSTONES_META_KEY,
+    );
+    if (mergedTombstones.length > 0) {
+      restoredMeta.push({
+        key: ERASURE_TOMBSTONES_META_KEY,
+        value: JSON.stringify(mergedTombstones),
+      });
+    }
+
     const counts = {
-      records: records.length,
-      meta: meta.length,
+      records: filteredRecords.length,
+      meta: restoredMeta.length,
       audit: audit.length,
     };
 
@@ -1634,10 +1910,9 @@ export async function handleOpsGovernanceRoute(opts: {
         restored: false,
         sha256: expectedSha256,
         counts,
+        tombstones_enforced: tombstonesEnforced,
       });
     }
-
-    await ensureSchema(d1);
 
     const stmts: D1PreparedStatement[] = [
       d1.prepare('DELETE FROM _gtm_edge_records WHERE tenant_id = ?').bind(tenantId),
@@ -1647,7 +1922,7 @@ export async function handleOpsGovernanceRoute(opts: {
 
     const insertRecordSql = `INSERT INTO _gtm_edge_records (tenant_id, collection, id, data_json, is_sample, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`;
-    for (const row of records) {
+    for (const row of filteredRecords) {
       const safeDataJson = redactAiProfileJson(row.collection, row.data_json);
       stmts.push(
         d1
@@ -1665,7 +1940,7 @@ export async function handleOpsGovernanceRoute(opts: {
     }
 
     const insertMetaSql = `INSERT INTO _gtm_edge_meta (tenant_id, key, value) VALUES (?, ?, ?)`;
-    for (const row of meta) {
+    for (const row of restoredMeta) {
       stmts.push(d1.prepare(insertMetaSql).bind(tenantId, row.key, row.value));
     }
 
@@ -1703,6 +1978,8 @@ export async function handleOpsGovernanceRoute(opts: {
       payload: {
         sha256: expectedSha256,
         counts,
+        tombstones_enforced: tombstonesEnforced,
+        tombstones_active: mergedTombstones.length,
       },
       createdAt: nowStr,
     });
@@ -1714,6 +1991,7 @@ export async function handleOpsGovernanceRoute(opts: {
       restored: true,
       sha256: expectedSha256,
       counts,
+      tombstones_enforced: tombstonesEnforced,
     });
   }
 
@@ -1742,7 +2020,12 @@ export async function handleOpsGovernanceRoute(opts: {
 
     if (scope === 'linkedin_tokens' || scope === 'all') {
       const tokens = await listRecords<
-        Record<string, unknown> & { id: string; created_at?: string; revoked_at?: string | null }
+        Record<string, unknown> & {
+          id: string;
+          token_hash?: string;
+          created_at?: string;
+          revoked_at?: string | null;
+        }
       >(d1, tenantId, 'linkedin_tokens');
       for (const tok of tokens) {
         if (tok.revoked_at === null || tok.revoked_at === undefined) {
@@ -1758,6 +2041,14 @@ export async function handleOpsGovernanceRoute(opts: {
               updatedAt: nowStr,
             },
           );
+          if (typeof tok.token_hash === 'string' && tok.token_hash.trim()) {
+            await recordErasureTombstone(d1, tenantId, {
+              kind: 'revoked_token_hash',
+              hash: tok.token_hash,
+              actorId: user.email,
+              nowMs,
+            });
+          }
           revokedLinkedinTokens += 1;
         }
       }

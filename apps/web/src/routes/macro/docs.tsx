@@ -1,6 +1,8 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AtSign,
   Bold,
+  CheckCircle2,
   CheckSquare,
   Columns2,
   Eye,
@@ -9,9 +11,11 @@ import {
   Heading2,
   Link2,
   Loader2,
+  MessageSquare,
   Pin,
   Play,
   Quote,
+  RotateCcw,
   Save,
   Search,
   Sparkles,
@@ -28,6 +32,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
 import { cn } from '@/lib/cn';
+import { gtmV2Fetch } from '@/lib/gtm-v2';
 import {
   useCreateMacroDoc,
   useDeleteMacroDoc,
@@ -38,6 +43,33 @@ import {
   useUpdateMacroDoc,
   type MacroMention,
 } from '@/lib/macro-workspace';
+
+interface DocCommentRecord {
+  id: string;
+  tenant_id: string;
+  doc_id: string;
+  quote_excerpt: string;
+  body: string;
+  author_name: string;
+  author_email: string;
+  resolved: boolean;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function formatCommentTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return iso;
+  const diffMin = Math.max(0, Math.round((Date.now() - ts) / 60_000));
+  if (diffMin < 1) return 'Just now';
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHrs = Math.round(diffMin / 60);
+  if (diffHrs < 24) return `${diffHrs}h ago`;
+  const diffDays = Math.round(diffHrs / 24);
+  return `${diffDays}d ago`;
+}
 
 type EditorMode = 'edit' | 'split' | 'preview';
 
@@ -376,6 +408,137 @@ export default function MacroDocsPage() {
   const mentionResults = useMacroMentionSearch(mentionFilter, mentionPickerOpen);
   const referencesQuery = useMacroReferences('doc', activeDoc?.id ?? '', Boolean(activeDoc));
 
+  // Anchored Comments & Discussions state
+  const queryClient = useQueryClient();
+  const [commentsOpen, setCommentsOpen] = useState(true);
+  const [commentFilter, setCommentFilter] = useState<'open' | 'resolved' | 'all'>('open');
+  const [commentQuote, setCommentQuote] = useState('');
+  const [commentBody, setCommentBody] = useState('');
+
+  const commentsQueryKey = useMemo(
+    () => ['workspace-doc-comments', activeDoc?.id ?? ''] as const,
+    [activeDoc?.id],
+  );
+
+  const commentsQuery = useQuery({
+    queryKey: commentsQueryKey,
+    queryFn: ({ signal }) =>
+      gtmV2Fetch<DocCommentRecord[]>(
+        `/macro/docs/${encodeURIComponent(activeDoc!.id)}/comments`,
+        { signal },
+      ),
+    enabled: Boolean(activeDoc?.id),
+    staleTime: 10_000,
+  });
+
+  const createComment = useMutation({
+    mutationFn: (input: { quote_excerpt: string; body: string }) =>
+      gtmV2Fetch<DocCommentRecord>(
+        `/macro/docs/${encodeURIComponent(activeDoc!.id)}/comments`,
+        {
+          method: 'POST',
+          body: input,
+        },
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: commentsQueryKey });
+    },
+  });
+
+  const toggleResolveComment = useMutation({
+    mutationFn: (input: { commentId: string; resolved: boolean }) =>
+      gtmV2Fetch<DocCommentRecord>(
+        `/macro/docs/${encodeURIComponent(activeDoc!.id)}/comments/${encodeURIComponent(input.commentId)}`,
+        {
+          method: 'PATCH',
+          body: { resolved: input.resolved },
+        },
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: commentsQueryKey });
+    },
+  });
+
+  const allComments = commentsQuery.data ?? [];
+  const openCommentsCount = useMemo(
+    () => allComments.filter((c) => !c.resolved).length,
+    [allComments],
+  );
+  const resolvedCommentsCount = allComments.length - openCommentsCount;
+  const visibleComments = useMemo(() => {
+    if (commentFilter === 'open') return allComments.filter((c) => !c.resolved);
+    if (commentFilter === 'resolved') return allComments.filter((c) => c.resolved);
+    return allComments;
+  }, [allComments, commentFilter]);
+
+  function handleCaptureSelectionQuote() {
+    const el = editorRef.current;
+    if (!el) return;
+    const selected = content.slice(el.selectionStart, el.selectionEnd).trim();
+    if (!selected) {
+      toast.error({
+        title: 'No text selected',
+        description: 'Highlight a line or phrase in the editor first to anchor a quote.',
+      });
+      return;
+    }
+    setCommentQuote(selected.slice(0, 260));
+    setCommentsOpen(true);
+  }
+
+  function handleJumpToQuote(excerpt: string) {
+    const clean = excerpt.trim();
+    if (!clean) return;
+    const idx = content.toLowerCase().indexOf(clean.toLowerCase());
+    if (idx < 0) {
+      toast.success({ title: 'Anchored excerpt', description: `"${clean.slice(0, 90)}"` });
+      return;
+    }
+    if (mode === 'preview') setMode('split');
+    queueMicrotask(() => {
+      const el = editorRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(idx, idx + clean.length);
+    });
+  }
+
+  async function handleSubmitComment() {
+    if (!activeDoc || !commentBody.trim() || createComment.isPending) return;
+    try {
+      await createComment.mutateAsync({
+        quote_excerpt: commentQuote.trim(),
+        body: commentBody.trim(),
+      });
+      setCommentQuote('');
+      setCommentBody('');
+      if (commentFilter === 'resolved') setCommentFilter('open');
+      toast.success({ title: 'Comment posted' });
+    } catch (err) {
+      toast.error({
+        title: 'Could not post comment',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
+  async function handleToggleCommentResolved(comment: DocCommentRecord) {
+    try {
+      await toggleResolveComment.mutateAsync({
+        commentId: comment.id,
+        resolved: !comment.resolved,
+      });
+      toast.success({
+        title: comment.resolved ? 'Discussion reopened' : 'Discussion resolved',
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Could not update comment',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
   // Sync local editor state when switching documents
   useEffect(() => {
     if (!activeDoc) return;
@@ -384,6 +547,8 @@ export default function MacroDocsPage() {
     setContent(activeDoc.content_md);
     setMentions(activeDoc.mentions ?? []);
     setDirty(false);
+    setCommentQuote('');
+    setCommentBody('');
   }, [activeDoc?.id, activeDoc?.updated_at]);
 
   // Handle `?new=1` from CreateLauncher
@@ -682,6 +847,30 @@ export default function MacroDocsPage() {
                   </div>
                   <button
                     type="button"
+                    onClick={() => setCommentsOpen((prev) => !prev)}
+                    aria-pressed={commentsOpen}
+                    className={cn(
+                      'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors',
+                      commentsOpen
+                        ? 'border-averse bg-averse text-white dark:border-pousse dark:bg-pousse dark:text-averse'
+                        : 'border-border bg-card text-foreground hover:bg-accent',
+                    )}
+                  >
+                    <MessageSquare className="size-3.5" aria-hidden="true" />
+                    <span>Comments</span>
+                    <span
+                      className={cn(
+                        'rounded-full px-1.5 py-0.5 font-mono text-[10px]',
+                        commentsOpen
+                          ? 'bg-pousse text-averse dark:bg-averse dark:text-pousse'
+                          : 'bg-bruine text-averse dark:bg-muted dark:text-foreground',
+                      )}
+                    >
+                      {openCommentsCount}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
                     disabled={updateDoc.isPending}
                     onClick={() => void handleSave()}
                     className={cn(
@@ -764,6 +953,15 @@ export default function MacroDocsPage() {
                 >
                   <AtSign className="size-3.5" aria-hidden="true" />
                   <span>@Mention</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCaptureSelectionQuote}
+                  title="Anchor selected editor text into a new comment"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-xs font-medium text-foreground hover:border-averse/40"
+                >
+                  <MessageSquare className="size-3.5" aria-hidden="true" />
+                  <span>Quote Comment</span>
                 </button>
 
                 {/* @Mention Popover */}
@@ -877,66 +1075,251 @@ export default function MacroDocsPage() {
                 </button>
               </form>
 
-              {/* Editor + Live Preview Surface (independently scrollable panes) */}
-              <div
-                className={cn(
-                  'relative grid min-h-0 flex-1 overflow-hidden',
-                  mode === 'split' &&
-                    'grid-rows-2 divide-y divide-border @2xl:grid-cols-2 @2xl:grid-rows-1 @2xl:divide-x @2xl:divide-y-0',
-                )}
-              >
-                {mode !== 'preview' ? (
-                  <div className="relative flex min-h-0 flex-col overflow-hidden">
-                    <textarea
-                      ref={editorRef}
-                      value={content}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setContent(val);
-                        setDirty(true);
-                        const cursor = e.target.selectionStart;
-                        const prefix = val.slice(0, cursor);
-                        setSlashOpen(/(?:^|\n)\/$/.test(prefix));
-                      }}
-                      aria-label="Markdown document editor"
-                      placeholder="Write Markdown... Type / at the start of a line for /heading, /checklist, /table, /callout, or /prompt."
-                      className="min-h-0 flex-1 resize-none overflow-y-auto bg-transparent p-4 font-mono text-xs leading-relaxed text-foreground focus:outline-none"
-                    />
-                    {slashOpen ? (
-                      <div className="absolute bottom-4 left-4 z-20 w-64 rounded-2xl border border-border bg-card p-1.5 shadow-pop">
-                        <p className="px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-ardoise dark:text-muted-foreground">
-                          Slash Commands
-                        </p>
-                        {SLASH_COMMANDS.map((cmd) => (
-                          <button
-                            key={cmd.id}
-                            type="button"
-                            onClick={() => insertSnippet(cmd.snippet)}
-                            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-bruine dark:hover:bg-muted"
-                          >
-                            <span className="font-mono font-semibold text-heading">{cmd.label}</span>
-                            <span className="text-[11px] text-ardoise dark:text-muted-foreground">
-                              {cmd.hint}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {mode !== 'edit' ? (
-                  <div className="min-h-0 overflow-y-auto bg-bruine/20 p-5 dark:bg-averse-deep/25">
-                    <div className="mb-3 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-ardoise dark:text-muted-foreground">
-                      <Eye className="size-3" aria-hidden="true" />
-                      <span>Live Preview</span>
+              {/* Editor + Live Preview Surface + Collapsible Comments & Discussions Side Rail */}
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden @3xl:flex-row">
+                <div
+                  className={cn(
+                    'relative grid min-h-0 min-w-0 flex-1 overflow-hidden',
+                    mode === 'split' &&
+                      'grid-rows-2 divide-y divide-border @2xl:grid-cols-2 @2xl:grid-rows-1 @2xl:divide-x @2xl:divide-y-0',
+                  )}
+                >
+                  {mode !== 'preview' ? (
+                    <div className="relative flex min-h-0 flex-col overflow-hidden">
+                      <textarea
+                        ref={editorRef}
+                        value={content}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setContent(val);
+                          setDirty(true);
+                          const cursor = e.target.selectionStart;
+                          const prefix = val.slice(0, cursor);
+                          setSlashOpen(/(?:^|\n)\/$/.test(prefix));
+                        }}
+                        aria-label="Markdown document editor"
+                        placeholder="Write Markdown... Type / at the start of a line for /heading, /checklist, /table, /callout, or /prompt."
+                        className="min-h-0 flex-1 resize-none overflow-y-auto bg-transparent p-4 font-mono text-xs leading-relaxed text-foreground focus:outline-none"
+                      />
+                      {slashOpen ? (
+                        <div className="absolute bottom-4 left-4 z-20 w-64 rounded-2xl border border-border bg-card p-1.5 shadow-pop">
+                          <p className="px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-ardoise dark:text-muted-foreground">
+                            Slash Commands
+                          </p>
+                          {SLASH_COMMANDS.map((cmd) => (
+                            <button
+                              key={cmd.id}
+                              type="button"
+                              onClick={() => insertSnippet(cmd.snippet)}
+                              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-bruine dark:hover:bg-muted"
+                            >
+                              <span className="font-mono font-semibold text-heading">{cmd.label}</span>
+                              <span className="text-[11px] text-ardoise dark:text-muted-foreground">
+                                {cmd.hint}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
-                    <SafeMarkdownPreview
-                      markdown={content}
-                      onRunPromptLine={(line) => void handleRunPrompt(line)}
-                      runningPrompt={runPrompt.isPending}
-                    />
-                  </div>
+                  ) : null}
+
+                  {mode !== 'edit' ? (
+                    <div className="min-h-0 overflow-y-auto bg-bruine/20 p-5 dark:bg-averse-deep/25">
+                      <div className="mb-3 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-ardoise dark:text-muted-foreground">
+                        <Eye className="size-3" aria-hidden="true" />
+                        <span>Live Preview</span>
+                      </div>
+                      <SafeMarkdownPreview
+                        markdown={content}
+                        onRunPromptLine={(line) => void handleRunPrompt(line)}
+                        runningPrompt={runPrompt.isPending}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* Collapsible Comments & Discussions Side Rail */}
+                {commentsOpen ? (
+                  <aside
+                    aria-label="Comments and discussions"
+                    className="flex max-h-64 shrink-0 flex-col overflow-hidden border-t border-border bg-bruine/30 @3xl:max-h-none @3xl:w-72 @3xl:border-l @3xl:border-t-0 dark:bg-averse-deep/45"
+                  >
+                    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <MessageSquare className="size-3.5 text-ardoise dark:text-pousse" aria-hidden="true" />
+                        <h2 className="font-display text-xs font-bold text-heading">
+                          Comments &amp; Discussions
+                        </h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setCommentsOpen(false)}
+                        aria-label="Collapse comments panel"
+                        className="inline-flex size-6 items-center justify-center rounded-md text-ardoise hover:bg-card hover:text-heading"
+                      >
+                        <X className="size-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {/* Open / Resolved / All Filter Tabs */}
+                    <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-1.5">
+                      {(
+                        [
+                          { id: 'open', label: `Open (${openCommentsCount})` },
+                          { id: 'resolved', label: `Resolved (${resolvedCommentsCount})` },
+                          { id: 'all', label: `All (${allComments.length})` },
+                        ] as const
+                      ).map((tabItem) => (
+                        <button
+                          key={tabItem.id}
+                          type="button"
+                          onClick={() => setCommentFilter(tabItem.id)}
+                          className={cn(
+                            'rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold transition-colors',
+                            commentFilter === tabItem.id
+                              ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
+                              : 'text-ardoise hover:bg-card hover:text-heading dark:text-muted-foreground',
+                          )}
+                        >
+                          {tabItem.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Comment Thread List */}
+                    <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
+                      {commentsQuery.isLoading ? (
+                        <div className="grid gap-2">
+                          <Skeleton className="h-20 w-full rounded-xl" />
+                          <Skeleton className="h-20 w-full rounded-xl" />
+                        </div>
+                      ) : visibleComments.length === 0 ? (
+                        <p className="rounded-xl border border-dashed border-border bg-card/60 px-3 py-5 text-center text-[11px] leading-relaxed text-ardoise dark:text-muted-foreground">
+                          {commentFilter === 'resolved'
+                            ? 'No resolved discussions on this document yet.'
+                            : 'No open discussions yet. Select text in the editor and click Quote Comment or post below.'}
+                        </p>
+                      ) : (
+                        visibleComments.map((comment) => (
+                          <article
+                            key={comment.id}
+                            className={cn(
+                              'grid gap-2 rounded-xl border p-2.5 text-xs transition-colors',
+                              comment.resolved
+                                ? 'border-border/70 bg-card/55 opacity-75'
+                                : 'border-border bg-card shadow-xs',
+                            )}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold text-heading">
+                                  {comment.author_name}
+                                </p>
+                                <p className="font-mono text-[10px] text-ardoise dark:text-muted-foreground">
+                                  {formatCommentTime(comment.created_at)}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={toggleResolveComment.isPending}
+                                onClick={() => void handleToggleCommentResolved(comment)}
+                                className={cn(
+                                  'inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 font-mono text-[10px] font-semibold transition-colors',
+                                  comment.resolved
+                                    ? 'border-border bg-bruine/60 text-ardoise hover:bg-card hover:text-heading dark:bg-muted'
+                                    : 'border-pousse/70 bg-pousse-soft/70 text-averse hover:bg-pousse',
+                                )}
+                              >
+                                {comment.resolved ? (
+                                  <>
+                                    <RotateCcw className="size-2.5" aria-hidden="true" />
+                                    <span>Reopen</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <CheckCircle2 className="size-2.5" aria-hidden="true" />
+                                    <span>Resolve</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+
+                            {comment.quote_excerpt ? (
+                              <button
+                                type="button"
+                                onClick={() => handleJumpToQuote(comment.quote_excerpt)}
+                                title="Click to locate anchored quote in editor"
+                                className="rounded-lg border-l-2 border-eclaircie bg-bruine/55 px-2 py-1.5 text-left text-[11px] italic leading-snug text-ardoise transition-colors hover:bg-bruine dark:bg-muted/60 dark:text-muted-foreground"
+                              >
+                                &ldquo;{comment.quote_excerpt}&rdquo;
+                              </button>
+                            ) : null}
+
+                            <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground">
+                              {comment.body}
+                            </p>
+
+                            {comment.resolved && comment.resolved_by ? (
+                              <p className="font-mono text-[9px] text-ardoise dark:text-muted-foreground">
+                                Resolved by {comment.resolved_by}
+                              </p>
+                            ) : null}
+                          </article>
+                        ))
+                      )}
+                    </div>
+
+                    {/* New Anchored Comment Composer */}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleSubmitComment();
+                      }}
+                      className="grid shrink-0 gap-2 border-t border-border bg-card p-3"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-ardoise dark:text-muted-foreground">
+                          Add Discussion
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCaptureSelectionQuote}
+                          className="font-mono text-[10px] font-semibold text-averse underline dark:text-pousse"
+                        >
+                          Use Selection
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        value={commentQuote}
+                        onChange={(e) => setCommentQuote(e.target.value)}
+                        placeholder="Optional quote excerpt to anchor..."
+                        aria-label="Anchored quote excerpt"
+                        className="h-7 rounded-lg border border-border bg-bruine/35 px-2 text-[11px] text-foreground placeholder:text-ardoise focus:border-averse focus:bg-card focus:outline-none dark:bg-muted/40"
+                      />
+                      <textarea
+                        rows={2}
+                        value={commentBody}
+                        onChange={(e) => setCommentBody(e.target.value)}
+                        placeholder="Write a note, question, or review decision..."
+                        aria-label="New comment text"
+                        className="resize-none rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground placeholder:text-ardoise focus:border-averse focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!commentBody.trim() || createComment.isPending}
+                        className="inline-flex h-7 items-center justify-center gap-1.5 rounded-full bg-averse px-3 text-xs font-semibold text-white transition-colors hover:bg-averse-mid disabled:opacity-45 dark:bg-pousse dark:text-averse"
+                      >
+                        {createComment.isPending ? (
+                          <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <MessageSquare className="size-3" aria-hidden="true" />
+                        )}
+                        <span>Post Comment</span>
+                      </button>
+                    </form>
+                  </aside>
                 ) : null}
               </div>
 

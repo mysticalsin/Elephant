@@ -27,6 +27,7 @@ import type {
   ThreatSeverity,
 } from '@vision/gtm-contract';
 import type { WorkersAiRunner } from '../deps.js';
+import { scanTextDeep } from './safety-engine.js';
 
 export const WORKERS_AI_DRAFT_MODEL = '@cf/meta/llama-3.1-8b-instruct';
 
@@ -534,8 +535,10 @@ const ELEPHANT_SAFETY_THREAT_RULES: readonly ThreatRuleSpec[] = [
 
 export function scanTextForThreats(eventId: string, text: string): ThreatFinding[] {
   const findings: ThreatFinding[] = [];
+  const seen = new Set<string>();
   for (const rule of ELEPHANT_SAFETY_THREAT_RULES) {
     if (rule.pattern.test(text)) {
+      seen.add(rule.ruleId);
       findings.push({
         rule_id: rule.ruleId,
         category: rule.category,
@@ -549,6 +552,35 @@ export function scanTextForThreats(eventId: string, text: string): ThreatFinding
         lethal_trifecta: false,
       });
     }
+  }
+  const deep = scanTextDeep(text);
+  for (const hit of deep.findings) {
+    if (seen.has(hit.ruleId)) continue;
+    seen.add(hit.ruleId);
+    const mappedSeverity: ThreatFinding['severity'] =
+      hit.severity === 'critical' || hit.severity === 'high'
+        ? hit.severity
+        : hit.severity === 'medium'
+          ? 'medium'
+          : 'low';
+    findings.push({
+      rule_id: hit.ruleId,
+      category: hit.category,
+      owasp_llm: hit.owaspLlm,
+      mitre_atlas: hit.mitreAtlas,
+      severity: mappedSeverity,
+      risk_class:
+        hit.category.includes('exfil') || hit.category.includes('credential')
+          ? 'sensitive_access'
+          : hit.category.includes('approval') || hit.category.includes('control')
+            ? 'consequential_action'
+            : 'untrusted_input',
+      reason: `${hit.title}${hit.matchedExcerpt ? `: "${hit.matchedExcerpt.slice(0, 80)}"` : ''}`,
+      evidence_event_ids: [eventId],
+      block_egress:
+        hit.action === 'block' && (hit.severity === 'critical' || hit.severity === 'high'),
+      lethal_trifecta: false,
+    });
   }
   return findings;
 }

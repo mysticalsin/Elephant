@@ -32,6 +32,12 @@ import {
   putRecord,
   setMeta,
 } from './store.js';
+import {
+  auditLandingCro,
+  buildLandingJsonLd,
+  renderLandingLlmsTxt,
+  type ValueEquationInput,
+} from './landing-cro.js';
 
 export type AiProviderMode = 'lmstudio_local' | 'lmstudio_remote' | 'edge_ai';
 
@@ -2586,7 +2592,149 @@ export async function handleAiGatewayRoute(opts: {
     }
   }
 
+  // POST /landings/:id/cro-audit and GET /landings/:id/seo-pack
+  if (segs.length === 3) {
+    const idOrSlug = segs[1]!;
+    const subAction = segs[2]!;
+    if (
+      (subAction === 'cro-audit' && method === 'POST') ||
+      (subAction === 'seo-pack' && method === 'GET')
+    ) {
+      let existing = await getRecord<StudioLandingRecord>(d1, tenantId, 'studio_landings', idOrSlug);
+      if (!existing) {
+        const all = await listRecords<StudioLandingRecord>(d1, tenantId, 'studio_landings');
+        existing = all.find((r) => r.slug.toLowerCase() === idOrSlug.toLowerCase()) ?? null;
+      }
+      if (!existing) {
+        return errorRes(404, 'not_found', 'Studio landing page not found.');
+      }
+      if (existing.status === 'draft' && isForbiddenByOwnership(user, existing.owner_user_id)) {
+        return ownerForbiddenResponse('landing page draft');
+      }
+
+      const origin = new URL(c.req.url).origin;
+
+      if (subAction === 'cro-audit') {
+        const body = await readBodyJson(c);
+        const draftInput =
+          body?.draft && typeof body.draft === 'object' && !Array.isArray(body.draft)
+            ? (body.draft as Record<string, unknown>)
+            : null;
+        const targetRecord: StudioLandingRecord = draftInput
+          ? {
+              ...existing,
+              title: typeof draftInput.title === 'string' ? draftInput.title : existing.title,
+              target_company:
+                typeof draftInput.target_company === 'string'
+                  ? draftInput.target_company
+                  : existing.target_company,
+              target_persona:
+                typeof draftInput.target_persona === 'string'
+                  ? draftInput.target_persona
+                  : existing.target_persona,
+              eyebrow: typeof draftInput.eyebrow === 'string' ? draftInput.eyebrow : existing.eyebrow,
+              headline:
+                typeof draftInput.headline === 'string' ? draftInput.headline : existing.headline,
+              subheadline:
+                typeof draftInput.subheadline === 'string'
+                  ? draftInput.subheadline
+                  : existing.subheadline,
+              cta_primary_label:
+                typeof draftInput.cta_primary_label === 'string'
+                  ? draftInput.cta_primary_label
+                  : existing.cta_primary_label,
+              cta_primary_href:
+                typeof draftInput.cta_primary_href === 'string'
+                  ? draftInput.cta_primary_href
+                  : existing.cta_primary_href,
+              metrics:
+                draftInput.metrics !== undefined
+                  ? normalizeMetrics(draftInput.metrics, existing.metrics)
+                  : existing.metrics,
+              sections:
+                draftInput.sections !== undefined
+                  ? normalizeSections(draftInput.sections, existing.sections)
+                  : existing.sections,
+              embeds:
+                draftInput.embeds && typeof draftInput.embeds === 'object' && !Array.isArray(draftInput.embeds)
+                  ? {
+                      ...existing.embeds,
+                      ...(draftInput.embeds as Partial<StudioLandingEmbeds>),
+                    }
+                  : existing.embeds,
+            }
+          : existing;
+
+        const veRaw =
+          body?.value_equation &&
+          typeof body.value_equation === 'object' &&
+          !Array.isArray(body.value_equation)
+            ? (body.value_equation as Record<string, unknown>)
+            : null;
+        const valueOverride: ValueEquationInput | undefined = veRaw
+          ? {
+              dream_outcome:
+                typeof veRaw.dream_outcome === 'number' && Number.isFinite(veRaw.dream_outcome)
+                  ? veRaw.dream_outcome
+                  : undefined,
+              perceived_likelihood:
+                typeof veRaw.perceived_likelihood === 'number' &&
+                Number.isFinite(veRaw.perceived_likelihood)
+                  ? veRaw.perceived_likelihood
+                  : undefined,
+              time_delay:
+                typeof veRaw.time_delay === 'number' && Number.isFinite(veRaw.time_delay)
+                  ? veRaw.time_delay
+                  : undefined,
+              effort_sacrifice:
+                typeof veRaw.effort_sacrifice === 'number' && Number.isFinite(veRaw.effort_sacrifice)
+                  ? veRaw.effort_sacrifice
+                  : undefined,
+            }
+          : undefined;
+
+        const audit = auditLandingCro(targetRecord, valueOverride, nowStr);
+        return jsonRes({
+          ...audit,
+          json_ld: buildLandingJsonLd(targetRecord, origin),
+          llms_txt: renderLandingLlmsTxt(targetRecord, origin),
+        });
+      }
+
+      // GET /landings/:id/seo-pack
+      const croAudit = auditLandingCro(existing, undefined, nowStr);
+      return jsonRes({
+        landing_id: existing.id,
+        slug: existing.slug,
+        json_ld: buildLandingJsonLd(existing, origin),
+        llms_txt: renderLandingLlmsTxt(existing, origin),
+        cro_audit: croAudit,
+      });
+    }
+  }
+
   return null;
+}
+
+/**
+ * Loads a published Studio Landing by slug without mutating `views_count` (used by AI-SEO `/llms.txt` crawlers).
+ */
+export async function getPublicStudioLandingReadOnlyBySlug(
+  d1: D1Database,
+  tenantId: string,
+  slug: string,
+  nowMs: number,
+): Promise<StudioLandingRecord | null> {
+  const cleanSlug = slug.trim().toLowerCase();
+  if (!isValidStudioSlug(cleanSlug)) return null;
+
+  await seedAiAndLandingsWorkspace(d1, tenantId, nowMs);
+  const all = await listRecords<StudioLandingRecord>(d1, tenantId, 'studio_landings');
+  return (
+    all.find(
+      (item) => item.slug.trim().toLowerCase() === cleanSlug && item.status === 'published',
+    ) ?? null
+  );
 }
 
 /**

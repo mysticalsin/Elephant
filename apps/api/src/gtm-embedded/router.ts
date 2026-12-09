@@ -163,6 +163,7 @@ import {
   type SkillTelemetryEntry,
 } from './store.js';
 import { handleAiGatewayRoute } from './ai-gateway.js';
+import { handleCouncilAndContextRoute } from './council-engine.js';
 import { handleDocuSignRoute } from './docusign.js';
 import {
   adminForbiddenResponse,
@@ -172,10 +173,13 @@ import {
   handleOpsGovernanceRoute,
   isFeatureEnabled,
   recordAiSpend,
+  recordErasureTombstone,
   wrapWorkersAiWithCircuitBreaker,
 } from './governance.js';
 import { handleLinkedinBridgeStaffRoute } from './linkedin-bridge.js';
 import { handleMacroWorkspaceRoute } from './macro-workspace.js';
+import { handleProspectAndOrgRoute } from './org-chart.js';
+import { handleVoiceAndContentRoute } from './voice-and-firewall.js';
 
 const DEFAULT_TENANT_ID = 'local';
 const BRIDGE_TOKEN_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -1102,7 +1106,15 @@ async function handleCrm(ctx: EmbeddedCtx, method: string, segs: string[]): Prom
       tombstonesWritten += 1;
     };
 
-    if (contact.primary_email) await addTombstone('email', contact.primary_email);
+    if (contact.primary_email) {
+      await addTombstone('email', contact.primary_email);
+      await recordErasureTombstone(ctx.d1, ctx.tenantId, {
+        kind: 'gdpr_email',
+        hash: await sha256Hex(contact.primary_email.trim().toLowerCase()),
+        actorId: ctx.user.email,
+        nowMs: ctx.nowMs,
+      });
+    }
     if (contact.linkedin_slug) await addTombstone('linkedin', contact.linkedin_slug);
 
     const cancelledOutbox = await cancelPendingOutboxForTarget(
@@ -5939,36 +5951,19 @@ export async function handleEmbeddedGtmV2(
         nowMs: ctx.nowMs,
       });
     } else if (head === 'crm') {
-      response = await handleCrm(ctx, method, segs);
-    } else if (head === 'connections' || head === 'scheduling') {
-      response = await handleConnectionsAndScheduling(ctx, method, segs);
-    } else if (head === 'skills' || head === 'rain') {
-      response = await handleSkills(ctx, method, segs);
-    } else if (head === 'prospecting' || head === 'outreach') {
-      response = await handleProspectingAndOutreach(ctx, method, segs);
-    } else if (head === 'linkedin') {
-      if (method !== 'GET' && method !== 'HEAD') {
-        if (
-          normalizedPath.includes('autopilot') &&
-          !(await isFeatureEnabled(ctx.d1, ctx.tenantId, 'linkedin_autopilot'))
-        ) {
-          throw new GovernanceHttpError(
-            503,
-            'feature_disabled',
-            'LinkedIn Autopilot is currently disabled by an administrator.',
-            { feature: 'linkedin_autopilot' },
-          );
-        }
-        if (!(await isFeatureEnabled(ctx.d1, ctx.tenantId, 'linkedin_bridge'))) {
-          throw new GovernanceHttpError(
-            503,
-            'feature_disabled',
-            'LinkedIn bridge is currently disabled by an administrator.',
-            { feature: 'linkedin_bridge' },
-          );
-        }
-      }
-      response = await handleLinkedinBridgeStaffRoute({
+      response =
+        (await handleProspectAndOrgRoute({
+          c: ctx.c,
+          d1: ctx.d1,
+          tenantId: ctx.tenantId,
+          user: ctx.user,
+          method,
+          path: normalizedPath,
+          nowMs: ctx.nowMs,
+          workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+        })) ?? (await handleCrm(ctx, method, segs));
+    } else if (head === 'council') {
+      response = await handleCouncilAndContextRoute({
         c: ctx.c,
         d1: ctx.d1,
         tenantId: ctx.tenantId,
@@ -5976,7 +5971,101 @@ export async function handleEmbeddedGtmV2(
         method,
         path: normalizedPath,
         nowMs: ctx.nowMs,
+        workersAi: ctx.deps.gtmV2Proxy?.workersAi,
       });
+    } else if (head === 'voice') {
+      response = await handleVoiceAndContentRoute({
+        c: ctx.c,
+        d1: ctx.d1,
+        tenantId: ctx.tenantId,
+        user: ctx.user,
+        method,
+        path: normalizedPath,
+        nowMs: ctx.nowMs,
+        workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+      });
+    } else if (head === 'connections' || head === 'scheduling') {
+      if (
+        head === 'scheduling' &&
+        segs.length === 4 &&
+        segs[1] === 'pools' &&
+        segs[3] === 'troubleshoot'
+      ) {
+        response = await handleVoiceAndContentRoute({
+          c: ctx.c,
+          d1: ctx.d1,
+          tenantId: ctx.tenantId,
+          user: ctx.user,
+          method,
+          path: normalizedPath,
+          nowMs: ctx.nowMs,
+          workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+        });
+      }
+      if (!response) {
+        response = await handleConnectionsAndScheduling(ctx, method, segs);
+      }
+    } else if (head === 'skills' || head === 'rain') {
+      if (head === 'skills' && segs[1] === 'ab-calculator') {
+        response = await handleCouncilAndContextRoute({
+          c: ctx.c,
+          d1: ctx.d1,
+          tenantId: ctx.tenantId,
+          user: ctx.user,
+          method,
+          path: normalizedPath,
+          nowMs: ctx.nowMs,
+          workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+        });
+      } else {
+        response = await handleSkills(ctx, method, segs);
+      }
+    } else if (head === 'prospecting' || head === 'outreach') {
+      response = await handleProspectingAndOutreach(ctx, method, segs);
+    } else if (head === 'linkedin') {
+      if (segs[1] === 'content') {
+        response = await handleVoiceAndContentRoute({
+          c: ctx.c,
+          d1: ctx.d1,
+          tenantId: ctx.tenantId,
+          user: ctx.user,
+          method,
+          path: normalizedPath,
+          nowMs: ctx.nowMs,
+          workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+        });
+      } else {
+        if (method !== 'GET' && method !== 'HEAD') {
+          if (
+            normalizedPath.includes('autopilot') &&
+            !(await isFeatureEnabled(ctx.d1, ctx.tenantId, 'linkedin_autopilot'))
+          ) {
+            throw new GovernanceHttpError(
+              503,
+              'feature_disabled',
+              'LinkedIn Autopilot is currently disabled by an administrator.',
+              { feature: 'linkedin_autopilot' },
+            );
+          }
+          if (!(await isFeatureEnabled(ctx.d1, ctx.tenantId, 'linkedin_bridge'))) {
+            throw new GovernanceHttpError(
+              503,
+              'feature_disabled',
+              'LinkedIn bridge is currently disabled by an administrator.',
+              { feature: 'linkedin_bridge' },
+            );
+          }
+        }
+        response = await handleLinkedinBridgeStaffRoute({
+          c: ctx.c,
+          d1: ctx.d1,
+          tenantId: ctx.tenantId,
+          user: ctx.user,
+          method,
+          path: normalizedPath,
+          nowMs: ctx.nowMs,
+        });
+      }
     } else if (head === 'macro') {
       response = await handleMacroWorkspaceRoute({
         c: ctx.c,
@@ -6020,7 +6109,20 @@ export async function handleEmbeddedGtmV2(
       head === 'audit' ||
       head === 'workspace'
     ) {
-      response = await handleAgentAndGovernance(ctx, method, segs);
+      if (head === 'workspace' && segs[1] === 'marketing-context') {
+        response = await handleCouncilAndContextRoute({
+          c: ctx.c,
+          d1: ctx.d1,
+          tenantId: ctx.tenantId,
+          user: ctx.user,
+          method,
+          path: normalizedPath,
+          nowMs: ctx.nowMs,
+          workersAi: ctx.deps.gtmV2Proxy?.workersAi,
+        });
+      } else {
+        response = await handleAgentAndGovernance(ctx, method, segs);
+      }
     }
 
     if (response) return response;

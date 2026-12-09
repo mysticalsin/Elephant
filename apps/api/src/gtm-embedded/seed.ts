@@ -23,7 +23,6 @@ import type {
   SchedulingPoolRecord,
   SecurityFindingRecord,
   SignalCodeRecord,
-  SkillKind,
   SkillSummary,
 } from '@vision/gtm-contract';
 import {
@@ -61,6 +60,7 @@ import {
   type MacroDoc,
   type MacroTask,
 } from './macro-workspace.js';
+import { EXTRA_RAIN_PLAYBOOKS, type RainSkillSeedSpec } from './rain-playbooks-catalog.js';
 
 export type SeededInboxMessageRecord = InboxMessageRecord & {
   intent_label?: string | null;
@@ -75,24 +75,6 @@ export const RAIN_SIGNING_KEY_ID = 'rain-prod-ed25519-2026';
  */
 export const SEED_WASM_SIGNAL_SCORER_B64 =
   'AGFzbQEAAAABBQFgAX8BfQMCAQAHCQEFc2NvcmUAAAohAR8AICAAQQBMBECAAQ8LICAAQdUATgRAQOQADwsgIABBD2oL';
-
-interface RainSkillSeedSpec {
-  id: string;
-  skillId: string;
-  version: string;
-  category: string;
-  kind: SkillKind;
-  authorName: string;
-  royaltyBps: number;
-  channels: string[];
-  personas: string[];
-  industries: string[];
-  regions: string[];
-  languages: string[];
-  allowedTools: string[];
-  markdownBody: string;
-  wasmB64?: string;
-}
 
 const RAIN_SKILL_SPECS: readonly RainSkillSeedSpec[] = [
   {
@@ -328,7 +310,8 @@ export async function buildRainCatalogSkills(
   cachedAt: string,
 ): Promise<CachedSkillRecord[]> {
   const skills: CachedSkillRecord[] = [];
-  for (const spec of RAIN_SKILL_SPECS) {
+  const allSpecs: readonly RainSkillSeedSpec[] = [...RAIN_SKILL_SPECS, ...EXTRA_RAIN_PLAYBOOKS];
+  for (const spec of allSpecs) {
     const hashInput = spec.wasmB64 ?? spec.markdownBody;
     const sha256 = await sha256Hex(hashInput);
     const sigDigest = await sha256Hex(
@@ -2900,7 +2883,20 @@ export async function upgradeTenantWorkspaceV1ToV2(
     }
   }
 
-  // 8. Non-destructive v6 showcase expansion + idempotent upsert of workspace modules (never overwrites user records)
+  // 8. Non-destructive v6 showcase expansion + idempotent upsert of workspace modules & expanded Rain playbooks (never overwrites user records)
+  const expandedRainSkills = await buildRainCatalogSkills(tenantId, nowStr);
+  await putRecordsIfMissingBatch(
+    d1,
+    tenantId,
+    expandedRainSkills.map((skill) => ({
+      collection: 'skills' as const,
+      id: skill.id,
+      data: skill,
+      isSample: false,
+      createdAt: nowStr,
+      updatedAt: nowStr,
+    })),
+  );
   await seedV6ShowcaseExpansion(d1, tenantId, clockMs, appOrigin);
   await seedMacroWorkspace(d1, tenantId, clockMs, { mergeMissing: true });
   await seedDocuSignWorkspace(d1, tenantId, clockMs, { mergeMissing: true });

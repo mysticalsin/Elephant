@@ -5,6 +5,7 @@ import type { AppDeps } from '../deps.js';
 import {
   completePublicEnvelopeSignature,
   getPublicEnvelopeByToken,
+  getPublicSealedPdfByToken,
   seedDocuSignWorkspace,
   SignPublicError,
 } from '../gtm-embedded/docusign.js';
@@ -34,6 +35,7 @@ const PublicSignCompleteBody = z.object({
 /**
  * Public e-signature routes for external recipients (no staff login required):
  * - `GET /api/public/sign/:token`: returns sanitized envelope & assigned fields for the token holder.
+ * - `GET /api/public/sign/:token/sealed-pdf`: returns the binary sealed PDF for the signing room envelope.
  * - `POST /api/public/sign/:token/complete`: validates consent, signature image, and required fields,
  *   seals the agreement with SHA-256, auto-advances linked CRM deals, and returns the completion certificate.
  */
@@ -96,6 +98,48 @@ export function publicSignRoutes(deps: AppDeps): Hono<AppEnv> {
     }
 
     return c.json(payload, 200);
+  });
+
+  app.get('/api/public/sign/:token/sealed-pdf', async (c) => {
+    const token = (c.req.param('token') ?? '').trim();
+    if (!SIGN_TOKEN_RE.test(token)) {
+      return c.json(
+        {
+          error: {
+            code: 'not_found',
+            message: 'Signing link is invalid, voided, or expired.',
+          },
+        },
+        404,
+      );
+    }
+
+    if (deps.gtmV2Proxy?.embedded !== true) {
+      return c.json({ error: { code: 'unavailable', message: 'E-signature service is not configured.' } }, 503);
+    }
+
+    const { d1, tenantId, nowMs } = await initSignStore();
+    const result = await getPublicSealedPdfByToken(d1, tenantId, token, nowMs);
+    if (!result) {
+      return c.json(
+        {
+          error: {
+            code: 'not_found',
+            message: 'Signing link is invalid, voided, or expired.',
+          },
+        },
+        404,
+      );
+    }
+
+    return new Response(new Uint8Array(result.bytes), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="${result.filename}"`,
+        'Cache-Control': 'no-store',
+      },
+    });
   });
 
   app.post('/api/public/sign/:token/complete', async (c) => {

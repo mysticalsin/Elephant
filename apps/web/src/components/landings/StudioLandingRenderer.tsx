@@ -717,6 +717,99 @@ function InlineEditableText({
   );
 }
 
+function buildPublicLandingJsonLd(
+  landing: StudioLandingRecord,
+  origin: string,
+): Record<string, unknown> {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  const pageUrl = `${cleanOrigin}/p/${encodeURIComponent(landing.slug)}`;
+  const llmsUrl = `${pageUrl}/llms.txt`;
+  const ctaUrl = landing.cta_primary_href.startsWith('http')
+    ? landing.cta_primary_href
+    : `${cleanOrigin}${landing.cta_primary_href.startsWith('/') ? '' : '/'}${landing.cta_primary_href}`;
+
+  const faqSection =
+    landing.sections.find((s) => s.enabled && s.kind === 'faq' && s.items.length > 0) ??
+    landing.sections.find((s) => s.kind === 'faq' && s.items.length > 0);
+
+  const faqEntries = (faqSection?.items ?? []).map((item) => ({
+    '@type': 'Question',
+    name: item.heading,
+    acceptedAnswer: {
+      '@type': 'Answer',
+      text: item.body,
+    },
+  }));
+
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'Organization',
+        '@id': `${cleanOrigin}/#organization`,
+        name: 'Rain',
+        alternateName: 'Rain Enterprise via Elephant',
+        url: cleanOrigin,
+        slogan: 'Rain falls. Expertise rises.',
+      },
+      {
+        '@type': 'Product',
+        '@id': `${pageUrl}#product`,
+        name: landing.title,
+        description: landing.subheadline,
+        url: pageUrl,
+        brand: {
+          '@type': 'Brand',
+          name: 'Rain',
+        },
+        audience: {
+          '@type': 'BusinessAudience',
+          name: `${landing.target_persona} at ${landing.target_company}`,
+        },
+        additionalProperty: landing.metrics.map((m) => ({
+          '@type': 'PropertyValue',
+          name: m.label,
+          value: m.value,
+          description: m.detail,
+        })),
+        offers: {
+          '@type': 'Offer',
+          url: ctaUrl,
+          availability: 'https://schema.org/InStock',
+          priceCurrency: 'EUR',
+          description: landing.cta_primary_label,
+        },
+        subjectOf: {
+          '@type': 'DigitalDocument',
+          name: `${landing.title} AI Briefing (llms.txt)`,
+          encodingFormat: 'text/markdown',
+          url: llmsUrl,
+        },
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${pageUrl}#faq`,
+        url: pageUrl,
+        name: faqSection?.title ?? `${landing.target_company} Executive FAQ`,
+        dateModified: landing.updated_at,
+        mainEntity:
+          faqEntries.length > 0
+            ? faqEntries
+            : [
+                {
+                  '@type': 'Question',
+                  name: `How does Rain deliver for ${landing.target_company}?`,
+                  acceptedAnswer: {
+                    '@type': 'Answer',
+                    text: landing.subheadline,
+                  },
+                },
+              ],
+      },
+    ],
+  };
+}
+
 /**
  * Publication-grade Rain editorial landing page renderer shared by the Studio Live Stage
  * and the public `/p/:slug` route across all 4 Rain Soul themes.
@@ -775,6 +868,21 @@ export function StudioLandingRenderer({
   const [submittingLead, setSubmittingLead] = useState(false);
   const [leadSuccess, setLeadSuccess] = useState<string | null>(null);
   const [leadError, setLeadError] = useState<string | null>(null);
+
+  // Inject Schema.org JSON-LD into document.head when rendering public landing pages
+  useEffect(() => {
+    if (mode !== 'public' || typeof document === 'undefined') return;
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const jsonLd = buildPublicLandingJsonLd(landing, origin);
+    const script = document.createElement('script');
+    script.type = 'application/ld+json';
+    script.setAttribute('data-elephant-jsonld', landing.slug);
+    script.textContent = JSON.stringify(jsonLd);
+    document.head.appendChild(script);
+    return () => {
+      script.remove();
+    };
+  }, [mode, landing]);
 
   // Reset per-landing transient interactive states when switching pages in Studio
   useEffect(() => {
@@ -3104,6 +3212,16 @@ export function StudioLandingRenderer({
             <span>Rain falls. Expertise rises.</span>
             <span>·</span>
             <span>/p/{landing.slug}</span>
+            <span>·</span>
+            <a
+              href={`/p/${encodeURIComponent(landing.slug)}/llms.txt`}
+              target="_blank"
+              rel="noreferrer"
+              className="underline-offset-2 transition-opacity hover:underline hover:opacity-100"
+              style={{ color: palette.mutedText }}
+            >
+              llms.txt
+            </a>
           </div>
         </div>
       </footer>

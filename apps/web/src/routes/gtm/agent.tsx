@@ -1,3 +1,4 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AgentBriefResponse,
   AuditChainVerification,
@@ -6,11 +7,14 @@ import type {
 } from '@vision/gtm-contract';
 import {
   Activity,
+  AlertTriangle,
   ArrowUpRight,
   Bot,
   Brain,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   FileText,
   KeyRound,
@@ -18,10 +22,12 @@ import {
   Lock,
   MessageSquare,
   Rocket,
+  Scale,
   Send,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
@@ -37,6 +43,7 @@ import { Input, Label } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
 import {
+  gtmV2Fetch,
   isGtmForbidden,
   useCreateGtmMcpKey,
   useDecideGtmProposal,
@@ -59,6 +66,212 @@ import {
   useUpdateGtmFindingDisposition,
   useVerifyGtmAuditChain,
 } from '@/lib/gtm-v2';
+
+type CouncilModeId = 'full' | 'quick' | 'duo';
+type CouncilEvidenceType = 'empirical' | 'mechanistic' | 'strategic' | 'ethical' | 'heuristic';
+type CouncilStance = 'support' | 'challenge' | 'conditional';
+
+interface CouncilPersonaSummary {
+  id: string;
+  name: string;
+  role_title: string;
+  domain: string;
+  lens: string;
+  primary_evidence_type: CouncilEvidenceType;
+  is_designated_dissenter: boolean;
+}
+
+interface CouncilTriadSummary {
+  id: string;
+  label: string;
+  description: string;
+  polarity_pair: [string, string];
+  polarity_tension: string;
+  designated_dissenter: string;
+  domain_expert_id: string;
+}
+
+interface CouncilPersonasPayload {
+  personas: CouncilPersonaSummary[];
+  triads: CouncilTriadSummary[];
+}
+
+interface CouncilProblemRestatement {
+  persona_id: string;
+  persona_name: string;
+  restatement: string;
+  alternative_framing: string;
+  word_count: number;
+  diverges_from_premise: boolean;
+}
+
+interface CouncilMemberPositionItem {
+  persona_id: string;
+  persona_name: string;
+  role_title: string;
+  domain: string;
+  voting_weight: number;
+  is_designated_dissenter: boolean;
+  evidence_type: CouncilEvidenceType;
+  round1_stance: CouncilStance;
+  round1_thesis: string;
+  round1_key_risk: string;
+  round1_confidence: 'high' | 'medium' | 'low';
+  round2_challenged_persona_id: string | null;
+  round2_rebuttal: string | null;
+  round2_conceded_persona_id: string | null;
+  round2_concession: string | null;
+  round2_novel_claim: string | null;
+  final_stance: CouncilStance;
+  final_position: string;
+}
+
+interface CouncilDeliberationRun {
+  id: string;
+  question: string;
+  context_excerpt: string | null;
+  mode: CouncilModeId;
+  triad_id: string;
+  triad_label: string;
+  selection_rationale: string;
+  synthesis_source: 'workers_ai' | 'deterministic_engine';
+  created_at: string;
+  seated_personas: Array<{
+    id: string;
+    name: string;
+    role_title: string;
+    voting_weight: number;
+    is_designated_dissenter: boolean;
+  }>;
+  problem_restatements: CouncilProblemRestatement[];
+  member_positions: CouncilMemberPositionItem[];
+  enforcement_scan: {
+    dissent_count: number;
+    dissent_quota_passed: boolean;
+    novelty_passed: boolean;
+    premature_consensus_triggered: boolean;
+    forced_counterfactual: string | null;
+    evidence_monoculture_flag: boolean;
+    dominant_evidence_type: CouncilEvidenceType;
+    dominant_evidence_share: number;
+    anti_recursion_ok: boolean;
+  };
+  weighting_breakdown: {
+    domain_expert_id: string;
+    domain_expert_name: string;
+    total_weight: number;
+    support_weight: number;
+    conditional_weight: number;
+    challenge_weight: number;
+    leading_stance: CouncilStance;
+    leading_share: number;
+    supermajority_threshold: number;
+  };
+  consensus_reached: boolean;
+  verdict_headline: string;
+  verdict_summary: string;
+  unresolved_questions: string[];
+  recommended_next_steps: string[];
+  minority_report: {
+    author_persona_id: string;
+    author_name: string;
+    headline: string;
+    core_objection: string;
+    flip_condition: string;
+  };
+  points_of_disagreement: Array<{
+    topic: string;
+    side_a: string;
+    side_b: string;
+    underlying_tradeoff: string;
+    settling_evidence: string;
+  }>;
+  epistemic_scorecard: {
+    perspective_spread_1_5: number;
+    evidence_mix: Record<CouncilEvidenceType, number>;
+    convergence_risk: 'low' | 'medium' | 'high';
+    convergence_reason: string;
+  };
+}
+
+const COUNCIL_MODE_OPTIONS: ReadonlyArray<{
+  id: CouncilModeId;
+  label: string;
+  detail: string;
+}> = [
+  { id: 'full', label: 'Full 3-Round', detail: 'Restate, blind Round 1, cross-exam, verdict' },
+  { id: 'quick', label: 'Quick 2-Round', detail: 'Rapid positions without cross-examination' },
+  { id: 'duo', label: 'Duo Dialectic', detail: '2-advisor polarity debate on core tension' },
+];
+
+const COUNCIL_FALLBACK_TRIADS: readonly CouncilTriadSummary[] = [
+  {
+    id: 'gtm_launch',
+    label: 'GTM Launch Strategy',
+    description: 'Category positioning vs RevOps funnel math + red-team audit.',
+    polarity_pair: ['positioning_lead', 'revops_modeler'],
+    polarity_tension: 'Category positioning resonance vs measurable funnel conversion math',
+    designated_dissenter: 'adversarial_redteam',
+    domain_expert_id: 'positioning_lead',
+  },
+  {
+    id: 'enterprise_deal',
+    label: 'Enterprise Deal Review',
+    description: 'Deal momentum vs CFO payback discipline + GDPR procurement gate.',
+    polarity_pair: ['field_closer', 'enterprise_cfo'],
+    polarity_tension: 'Deal closing velocity vs CFO payback rigor and procurement gates',
+    designated_dissenter: 'gdpr_gatekeeper',
+    domain_expert_id: 'field_closer',
+  },
+  {
+    id: 'pricing_offer',
+    label: 'Pricing & Offer Design',
+    description: 'Value-equation stacking vs buyer psychology + CFO margin floor.',
+    polarity_pair: ['offer_architect', 'buyer_psychologist'],
+    polarity_tension: 'Structured value-equation leverage vs buyer switching psychology',
+    designated_dissenter: 'enterprise_cfo',
+    domain_expert_id: 'offer_architect',
+  },
+  {
+    id: 'architecture_risk',
+    label: 'Architecture & Tail Risk',
+    description: 'Sovereign isolation vs first principles + tail-risk circuit breakers.',
+    polarity_pair: ['sovereign_architect', 'first_principles'],
+    polarity_tension: 'Strict isolation invariants vs first-principles simplification',
+    designated_dissenter: 'tail_risk_analyst',
+    domain_expert_id: 'sovereign_architect',
+  },
+  {
+    id: 'positioning_copy',
+    label: 'Positioning & Copy Critique',
+    description: 'Competitive positioning vs buyer cognitive load + adversarial proof check.',
+    polarity_pair: ['positioning_lead', 'buyer_psychologist'],
+    polarity_tension: 'Sharp differentiation vs buyer cognitive load and skeptical scrutiny',
+    designated_dissenter: 'adversarial_redteam',
+    domain_expert_id: 'positioning_lead',
+  },
+];
+
+const COUNCIL_QUESTION_PRESETS = [
+  {
+    label: '14-Day Pilot vs Annual Contract',
+    triad: 'pricing_offer',
+    question:
+      'Should Rain introduce a milestone-gated 14-day enterprise pilot or keep annual workspace contracts for Series B EMEA FinTech buyers?',
+  },
+  {
+    label: 'Reposition Landing Hero Copy',
+    triad: 'positioning_copy',
+    question:
+      'How should we sharpen our landing page hero positioning against legacy high-volume email sequencers without triggering buyer skepticism?',
+  },
+  {
+    label: 'Scale Multi-Channel Outreach Safely',
+    triad: 'architecture_risk',
+    question:
+      'What pacing circuit breakers, SHA-256 approval gates, and GDPR safeguards must be verified before scaling weekly EMEA outreach by 3x?',
+  },
+] as const;
 
 const AGENT_CHAT_SUGGESTIONS = [
   'Summarize our highest-fit FinTech pipeline',
@@ -219,6 +432,21 @@ export default function GtmAgentPage() {
   const [createdMcpKey, setCreatedMcpKey] = useState<CreatedMcpApiKey | null>(null);
   const [auditVerification, setAuditVerification] = useState<AuditChainVerification | null>(null);
 
+  // Rain Advisory Council state
+  const [councilMode, setCouncilMode] = useState<CouncilModeId>('full');
+  const [councilTriad, setCouncilTriad] = useState<string>('auto');
+  const [councilQuestion, setCouncilQuestion] = useState<string>(
+    COUNCIL_QUESTION_PRESETS[0].question,
+  );
+  const [councilContext, setCouncilContext] = useState('');
+  const [councilUseBrandContext, setCouncilUseBrandContext] = useState(true);
+  const [selectedCouncilRunId, setSelectedCouncilRunId] = useState<string | null>(null);
+  const [latestCouncilRun, setLatestCouncilRun] = useState<CouncilDeliberationRun | null>(null);
+  const [expandedCouncilPersonas, setExpandedCouncilPersonas] = useState<Record<string, boolean>>(
+    {},
+  );
+
+  const queryClient = useQueryClient();
   const agentChat = useGtmAgentChat(activeTab === 'copilot');
   const sendAgentChat = useSendGtmAgentChat();
   const runs = useGtmAgentRuns();
@@ -238,6 +466,52 @@ export default function GtmAgentPage() {
   const analytics = useGtmAnalyticsOverview(auditTabEnabled);
   const auditLog = useGtmAuditLog(auditTabEnabled);
   const verifyAudit = useVerifyGtmAuditChain();
+
+  const councilTabEnabled = activeTab === 'council';
+  const councilPersonasQuery = useQuery({
+    queryKey: ['gtm-v2', 'council', 'personas'],
+    queryFn: ({ signal }) => gtmV2Fetch<CouncilPersonasPayload>('/council/personas', { signal }),
+    enabled: councilTabEnabled,
+    retry: false,
+  });
+  const councilRunsQuery = useQuery({
+    queryKey: ['gtm-v2', 'council', 'runs'],
+    queryFn: ({ signal }) =>
+      gtmV2Fetch<{ runs: CouncilDeliberationRun[] }>('/council/runs', { signal }),
+    enabled: councilTabEnabled,
+    retry: false,
+  });
+  const deliberateCouncil = useMutation({
+    mutationFn: (payload: {
+      question: string;
+      context?: string;
+      mode: CouncilModeId;
+      triad?: string;
+      use_marketing_context: boolean;
+    }) =>
+      gtmV2Fetch<CouncilDeliberationRun>('/council/deliberate', {
+        method: 'POST',
+        body: payload,
+      }),
+    onSuccess: (created) => {
+      setLatestCouncilRun(created);
+      setSelectedCouncilRunId(created.id);
+      setExpandedCouncilPersonas({});
+      void queryClient.invalidateQueries({ queryKey: ['gtm-v2', 'council', 'runs'] });
+    },
+  });
+
+  const councilTriads = councilPersonasQuery.data?.triads ?? COUNCIL_FALLBACK_TRIADS;
+  const councilPersonaDirectory = councilPersonasQuery.data?.personas ?? [];
+  const councilRuns = councilRunsQuery.data?.runs ?? [];
+  const activeCouncilRun = useMemo(() => {
+    if (selectedCouncilRunId) {
+      if (latestCouncilRun?.id === selectedCouncilRunId) return latestCouncilRun;
+      const found = councilRuns.find((r) => r.id === selectedCouncilRunId);
+      if (found) return found;
+    }
+    return latestCouncilRun ?? councilRuns[0] ?? null;
+  }, [selectedCouncilRunId, latestCouncilRun, councilRuns]);
 
   const runList = runs.data ?? [];
   const activeRunId = selectedRunId ?? lastBriefResult?.run.id ?? runList[0]?.id ?? null;
@@ -418,6 +692,40 @@ export default function GtmAgentPage() {
     }
   }
 
+  async function handleDeliberateCouncil(e?: FormEvent<HTMLFormElement>) {
+    e?.preventDefault();
+    const trimmed = councilQuestion.trim();
+    if (trimmed.length < 5 || deliberateCouncil.isPending) return;
+    try {
+      const payload: {
+        question: string;
+        context?: string;
+        mode: CouncilModeId;
+        triad?: string;
+        use_marketing_context: boolean;
+      } = {
+        question: trimmed,
+        mode: councilMode,
+        use_marketing_context: councilUseBrandContext,
+      };
+      if (councilContext.trim()) payload.context = councilContext.trim();
+      if (councilTriad !== 'auto') payload.triad = councilTriad;
+
+      const result = await deliberateCouncil.mutateAsync(payload);
+      toast.success({
+        title: result.consensus_reached
+          ? 'Advisory Council reached supermajority'
+          : 'Advisory Council surfaced split dilemma',
+        description: `${result.triad_label} · ${result.seated_personas.length} advisors · ${result.enforcement_scan.dissent_count} active dissent/condition(s)`,
+      });
+    } catch (err) {
+      toast.error({
+        title: 'Council deliberation failed',
+        description: err instanceof Error ? err.message : 'Try again.',
+      });
+    }
+  }
+
   const candidateList = candidates.data ?? [];
   const approvedList = approvedMemories.data ?? [];
   const proposalList = proposals.data ?? [];
@@ -449,6 +757,10 @@ export default function GtmAgentPage() {
           <TabsTrigger value="copilot">
             <MessageSquare className="mr-1.5 size-4" aria-hidden="true" />
             Copilot &amp; Campaigns
+          </TabsTrigger>
+          <TabsTrigger value="council">
+            <Scale className="mr-1.5 size-4" aria-hidden="true" />
+            Advisory Council
           </TabsTrigger>
           <TabsTrigger value="logs">
             <ShieldCheck className="mr-1.5 size-4" aria-hidden="true" />
@@ -1527,6 +1839,710 @@ export default function GtmAgentPage() {
                   </table>
                 </div>
               ) : null}
+            </section>
+          ) : null}
+        </TabsContent>
+
+        {/* Tab 5: Rain Advisory Council */}
+        <TabsContent value="council" className="space-y-6">
+          {/* Convene Council Form */}
+          <section
+            aria-label="Rain Advisory Council Studio"
+            className="space-y-5 rounded-3xl border border-averse/20 bg-card p-6 shadow-(--shadow-card)"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ardoise dark:text-pousse">
+                  <Scale className="size-3.5" aria-hidden="true" />
+                  Rain Advisory Council · 12 Domain Advisors
+                </p>
+                <h2 className="mt-0.5 text-lg font-semibold text-heading">
+                  Multi-Persona Anti-Groupthink Deliberation
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Stress-test pricing, positioning, enterprise deals, and rollout architecture with
+                  polarity-paired Rain advisors, a mandatory Designated Dissenter, and 5-check
+                  groupthink enforcement.
+                </p>
+              </div>
+              <Badge
+                tone="neutral"
+                className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
+              >
+                {councilPersonaDirectory.length || 12} Advisors Ready
+              </Badge>
+            </div>
+
+            <form onSubmit={(e) => void handleDeliberateCouncil(e)} className="space-y-5">
+              {/* Mode Selector */}
+              <div className="space-y-2">
+                <span className="block font-mono text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Deliberation Protocol
+                </span>
+                <div
+                  className="grid gap-2.5 sm:grid-cols-3"
+                  role="group"
+                  aria-label="Deliberation mode"
+                >
+                  {COUNCIL_MODE_OPTIONS.map((opt) => {
+                    const selected = councilMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setCouncilMode(opt.id)}
+                        className={`rounded-2xl border p-3.5 text-left transition-all ${
+                          selected
+                            ? 'border-averse bg-averse text-white shadow-xs dark:border-pousse'
+                            : 'border-border bg-background/60 text-foreground hover:border-averse/40'
+                        }`}
+                      >
+                        <p
+                          className={`text-xs font-semibold ${selected ? 'text-pousse' : 'text-heading'}`}
+                        >
+                          {opt.label}
+                        </p>
+                        <p
+                          className={`mt-0.5 text-[11px] ${selected ? 'text-bruine/85' : 'text-muted-foreground'}`}
+                        >
+                          {opt.detail}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Domain Triad Selector */}
+              <div className="space-y-2">
+                <span className="block font-mono text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Domain Triad (Polarity Pair + Designated Dissenter)
+                </span>
+                <div
+                  className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3"
+                  role="group"
+                  aria-label="Domain triad selector"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setCouncilTriad('auto')}
+                    className={`rounded-2xl border p-3 text-left transition-all ${
+                      councilTriad === 'auto'
+                        ? 'border-averse bg-pousse-soft/45 dark:border-pousse dark:bg-averse-mid/60'
+                        : 'border-border bg-background/60 hover:border-averse/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-heading">Auto-Select Triad</span>
+                      <Badge tone="neutral" className="rounded-[6px] font-mono text-[10px]">
+                        Smart Route
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      Matches your question automatically to the strongest polarity triad and
+                      dissenter seat.
+                    </p>
+                  </button>
+                  {councilTriads.map((triad) => {
+                    const selected = councilTriad === triad.id;
+                    return (
+                      <button
+                        key={triad.id}
+                        type="button"
+                        onClick={() => setCouncilTriad(triad.id)}
+                        className={`rounded-2xl border p-3 text-left transition-all ${
+                          selected
+                            ? 'border-averse bg-pousse-soft/45 dark:border-pousse dark:bg-averse-mid/60'
+                            : 'border-border bg-background/60 hover:border-averse/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-heading">{triad.label}</span>
+                          <span className="font-mono text-[10px] text-ardoise dark:text-pousse">
+                            1.5x Lead
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {triad.polarity_tension}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Starter Question Chips */}
+              <div
+                className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-background/60 px-3.5 py-2.5"
+                role="group"
+                aria-label="Council starter questions"
+              >
+                <span className="font-mono text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Quick Prompts:
+                </span>
+                {COUNCIL_QUESTION_PRESETS.map((preset) => (
+                  <Button
+                    key={preset.label}
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 px-3 text-xs"
+                    onClick={() => {
+                      setCouncilQuestion(preset.question);
+                      setCouncilTriad(preset.triad);
+                    }}
+                  >
+                    <Sparkles className="size-3" aria-hidden="true" />
+                    {preset.label}
+                  </Button>
+                ))}
+              </div>
+
+              {/* Question + Optional Context */}
+              <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+                <div>
+                  <Label htmlFor="council-question">Strategic Question for Deliberation</Label>
+                  <textarea
+                    id="council-question"
+                    rows={3}
+                    value={councilQuestion}
+                    onChange={(e) => setCouncilQuestion(e.target.value)}
+                    placeholder="What high-stakes GTM, pricing, positioning, or enterprise deal decision should the council pressure-test?"
+                    className="w-full rounded-2xl border border-input bg-background p-3.5 text-sm text-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-ring"
+                  />
+                </div>
+                <div className="space-y-2.5">
+                  <Label htmlFor="council-context">Extra Constraints (Optional)</Label>
+                  <textarea
+                    id="council-context"
+                    rows={3}
+                    value={councilContext}
+                    onChange={(e) => setCouncilContext(e.target.value)}
+                    placeholder="Current ACV, pipeline volume, target segment, or timeline constraints..."
+                    className="w-full rounded-2xl border border-input bg-background p-3 text-xs text-foreground focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-ring"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={councilUseBrandContext}
+                    onChange={(e) => setCouncilUseBrandContext(e.target.checked)}
+                  />
+                  Ground advisors with workspace Brand Context (ICP, proof points, objections)
+                </label>
+
+                <Button
+                  type="submit"
+                  size="sm"
+                  loading={deliberateCouncil.isPending}
+                  disabled={councilQuestion.trim().length < 5 || deliberateCouncil.isPending}
+                >
+                  <Users className="size-4" aria-hidden="true" />
+                  Convene Advisory Council
+                </Button>
+              </div>
+            </form>
+          </section>
+
+          {/* Live Council Verdict Panel */}
+          {activeCouncilRun ? (
+            <div className="space-y-6">
+              {/* Verdict Summary & Weighted Vote */}
+              <section
+                aria-label="Council Verdict"
+                className="space-y-5 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge
+                        tone={activeCouncilRun.consensus_reached ? 'success' : 'warning'}
+                        className="rounded-[6px] font-mono"
+                      >
+                        {activeCouncilRun.consensus_reached
+                          ? 'Supermajority Reached (>=67%)'
+                          : 'Split Decision: Founder Call'}
+                      </Badge>
+                      <Badge tone="neutral" className="rounded-[6px] font-mono">
+                        {activeCouncilRun.triad_label}
+                      </Badge>
+                      <Badge tone="neutral" className="rounded-[6px] font-mono uppercase">
+                        {activeCouncilRun.mode}
+                      </Badge>
+                      <Badge
+                        tone="neutral"
+                        className="rounded-[6px] bg-accent font-mono text-accent-foreground"
+                      >
+                        {activeCouncilRun.synthesis_source === 'workers_ai'
+                          ? 'Edge AI Synthesis'
+                          : 'Structured Council Engine'}
+                      </Badge>
+                    </div>
+                    <h3 className="text-lg font-bold text-heading">
+                      {activeCouncilRun.verdict_headline}
+                    </h3>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {activeCouncilRun.verdict_summary}
+                    </p>
+                  </div>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    {activeCouncilRun.id} · {formatHumanTimestamp(activeCouncilRun.created_at)}
+                  </span>
+                </div>
+
+                {/* Weighted Tie-Breaker Distribution */}
+                <div className="rounded-2xl border border-border bg-background/60 p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Weighted Tie-Breaker (1.5x Domain Lead:{' '}
+                      {activeCouncilRun.weighting_breakdown.domain_expert_name})
+                    </span>
+                    <span className="font-mono text-[11px] text-heading">
+                      Leading: {activeCouncilRun.weighting_breakdown.leading_stance} (
+                      {Math.round(activeCouncilRun.weighting_breakdown.leading_share * 100)}% of{' '}
+                      {activeCouncilRun.weighting_breakdown.total_weight} weight)
+                    </span>
+                  </div>
+                  <div className="mt-2.5 grid gap-2 sm:grid-cols-3">
+                    <div className="rounded-xl border border-success-text/25 bg-success-soft/40 px-3 py-2">
+                      <span className="font-mono text-[10px] uppercase text-success-text">
+                        Support Weight
+                      </span>
+                      <p className="font-mono text-sm font-bold text-heading">
+                        {activeCouncilRun.weighting_breakdown.support_weight}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-warning-text/25 bg-warning-soft/40 px-3 py-2">
+                      <span className="font-mono text-[10px] uppercase text-warning-text">
+                        Conditional Weight
+                      </span>
+                      <p className="font-mono text-sm font-bold text-heading">
+                        {activeCouncilRun.weighting_breakdown.conditional_weight}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-danger/25 bg-danger-soft/40 px-3 py-2">
+                      <span className="font-mono text-[10px] uppercase text-danger">
+                        Challenge Weight
+                      </span>
+                      <p className="font-mono text-sm font-bold text-heading">
+                        {activeCouncilRun.weighting_breakdown.challenge_weight}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Epistemic Diversity Scorecard + 5-Check Enforcement Scan */}
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Epistemic Diversity Scorecard
+                      </span>
+                      <Badge
+                        tone={
+                          activeCouncilRun.epistemic_scorecard.convergence_risk === 'low'
+                            ? 'success'
+                            : activeCouncilRun.epistemic_scorecard.convergence_risk === 'medium'
+                              ? 'warning'
+                              : 'danger'
+                        }
+                        className="rounded-[6px] font-mono"
+                      >
+                        Convergence Risk: {activeCouncilRun.epistemic_scorecard.convergence_risk}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-xs font-semibold text-heading">
+                        Perspective Spread:{' '}
+                        {activeCouncilRun.epistemic_scorecard.perspective_spread_1_5} / 5
+                      </span>
+                      <div className="flex flex-1 gap-1" aria-hidden="true">
+                        {[1, 2, 3, 4, 5].map((step) => (
+                          <span
+                            key={step}
+                            className={`h-2 flex-1 rounded-full ${
+                              step <= activeCouncilRun.epistemic_scorecard.perspective_spread_1_5
+                                ? 'bg-averse dark:bg-pousse'
+                                : 'bg-muted'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        Object.entries(activeCouncilRun.epistemic_scorecard.evidence_mix) as Array<
+                          [CouncilEvidenceType, number]
+                        >
+                      ).map(([evType, pct]) => (
+                        <Badge
+                          key={evType}
+                          tone="neutral"
+                          className="rounded-[6px] font-mono text-[11px]"
+                        >
+                          {evType}: {pct}%
+                        </Badge>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      {activeCouncilRun.epistemic_scorecard.convergence_reason}
+                    </p>
+                  </div>
+
+                  <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+                    <span className="block font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      5-Check Anti-Groupthink Enforcement Scan
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Badge
+                        tone={
+                          activeCouncilRun.enforcement_scan.dissent_quota_passed
+                            ? 'success'
+                            : 'warning'
+                        }
+                        className="rounded-[6px] font-mono"
+                      >
+                        Dissent Count: {activeCouncilRun.enforcement_scan.dissent_count}
+                      </Badge>
+                      <Badge
+                        tone={
+                          activeCouncilRun.enforcement_scan.novelty_passed ? 'success' : 'warning'
+                        }
+                        className="rounded-[6px] font-mono"
+                      >
+                        Novelty Gate:{' '}
+                        {activeCouncilRun.enforcement_scan.novelty_passed ? 'Passed' : 'Retry'}
+                      </Badge>
+                      <Badge
+                        tone={
+                          activeCouncilRun.enforcement_scan.premature_consensus_triggered
+                            ? 'warning'
+                            : 'success'
+                        }
+                        className="rounded-[6px] font-mono"
+                      >
+                        Consensus Check:{' '}
+                        {activeCouncilRun.enforcement_scan.premature_consensus_triggered
+                          ? 'Counterfactual Injected'
+                          : 'Balanced'}
+                      </Badge>
+                      <Badge
+                        tone={
+                          activeCouncilRun.enforcement_scan.evidence_monoculture_flag
+                            ? 'warning'
+                            : 'success'
+                        }
+                        className="rounded-[6px] font-mono"
+                      >
+                        Evidence Mix:{' '}
+                        {activeCouncilRun.enforcement_scan.evidence_monoculture_flag
+                          ? 'Monoculture Flag'
+                          : 'Multi-Modal'}
+                      </Badge>
+                      <Badge
+                        tone={
+                          activeCouncilRun.enforcement_scan.anti_recursion_ok
+                            ? 'success'
+                            : 'danger'
+                        }
+                        className="rounded-[6px] font-mono"
+                      >
+                        Anti-Recursion:{' '}
+                        {activeCouncilRun.enforcement_scan.anti_recursion_ok ? 'Bounded' : 'Capped'}
+                      </Badge>
+                    </div>
+                    {activeCouncilRun.enforcement_scan.forced_counterfactual ? (
+                      <div className="rounded-xl border border-warning-text/30 bg-warning-soft/50 p-3 text-[11px] text-warning-text">
+                        <strong className="font-semibold">Forced Counterfactual:</strong>{' '}
+                        {activeCouncilRun.enforcement_scan.forced_counterfactual}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-muted-foreground">
+                        All 5 deliberation guardrails passed with natural orthogonal disagreement.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Unresolved Questions & Next Steps */}
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+                    <h4 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
+                      Unresolved Questions (Verify First)
+                    </h4>
+                    <ul className="list-disc space-y-1.5 pl-4 text-foreground">
+                      {activeCouncilRun.unresolved_questions.map((q, idx) => (
+                        <li key={`uq-${idx}`}>{q}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs">
+                    <h4 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-ardoise dark:text-pousse">
+                      Recommended Next Steps
+                    </h4>
+                    <ol className="list-decimal space-y-1.5 pl-4 text-foreground">
+                      {activeCouncilRun.recommended_next_steps.map((step, idx) => (
+                        <li key={`ns-${idx}`}>{step}</li>
+                      ))}
+                    </ol>
+                  </div>
+                </div>
+
+                {/* Minority Report */}
+                <div className="space-y-2 rounded-2xl border border-warning-text/30 bg-warning-soft/35 p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-warning-text">
+                      <AlertTriangle className="size-3.5" aria-hidden="true" />
+                      Minority Report · {activeCouncilRun.minority_report.author_name}
+                    </span>
+                    <Badge tone="warning" className="rounded-[6px] font-mono">
+                      Tripwire Active
+                    </Badge>
+                  </div>
+                  <p className="font-semibold text-heading">
+                    {activeCouncilRun.minority_report.headline}
+                  </p>
+                  <p className="text-foreground">
+                    {activeCouncilRun.minority_report.core_objection}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    <strong className="text-heading">Flip Condition:</strong>{' '}
+                    {activeCouncilRun.minority_report.flip_condition}
+                  </p>
+                </div>
+
+                {/* Points of Disagreement */}
+                {activeCouncilRun.points_of_disagreement.length > 0 ? (
+                  <div className="space-y-2.5">
+                    <h4 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Points of Disagreement
+                    </h4>
+                    <div className="grid gap-3 lg:grid-cols-2">
+                      {activeCouncilRun.points_of_disagreement.map((pt, idx) => (
+                        <article
+                          key={`dis-${idx}`}
+                          className="space-y-2 rounded-2xl border border-border bg-background/60 p-4 text-xs"
+                        >
+                          <p className="font-semibold text-heading">{pt.topic}</p>
+                          <p className="text-foreground">
+                            <span className="font-mono text-[11px] text-ardoise dark:text-pousse">
+                              Side A:{' '}
+                            </span>
+                            {pt.side_a}
+                          </p>
+                          <p className="text-foreground">
+                            <span className="font-mono text-[11px] text-ardoise dark:text-pousse">
+                              Side B:{' '}
+                            </span>
+                            {pt.side_b}
+                          </p>
+                          <p className="border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
+                            <strong className="text-heading">Trade-off:</strong>{' '}
+                            {pt.underlying_tradeoff} ·{' '}
+                            <strong className="text-heading">Settling Evidence:</strong>{' '}
+                            {pt.settling_evidence}
+                          </p>
+                        </article>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {/* Collapsible Member Positions */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Seated Advisor Positions ({activeCouncilRun.member_positions.length})
+                    </h4>
+                    <span className="text-[11px] text-muted-foreground">
+                      Expand any advisor to inspect Step 1 restatement, Round 1 thesis, and Round 2
+                      cross-examination
+                    </span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {activeCouncilRun.member_positions.map((pos) => {
+                      const isOpen = Boolean(expandedCouncilPersonas[pos.persona_id]);
+                      const restatement = activeCouncilRun.problem_restatements.find(
+                        (r) => r.persona_id === pos.persona_id,
+                      );
+                      return (
+                        <article
+                          key={pos.persona_id}
+                          className="rounded-2xl border border-border bg-background/60 p-4 text-xs"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedCouncilPersonas((prev) => ({
+                                ...prev,
+                                [pos.persona_id]: !prev[pos.persona_id],
+                              }))
+                            }
+                            aria-expanded={isOpen}
+                            className="flex w-full items-start justify-between gap-3 text-left"
+                          >
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold text-heading">
+                                  {pos.persona_name}
+                                </span>
+                                <Badge
+                                  tone={
+                                    pos.final_stance === 'support'
+                                      ? 'success'
+                                      : pos.final_stance === 'conditional'
+                                        ? 'warning'
+                                        : 'danger'
+                                  }
+                                  className="rounded-[6px] font-mono"
+                                >
+                                  {pos.final_stance}
+                                </Badge>
+                                <Badge tone="neutral" className="rounded-[6px] font-mono">
+                                  {pos.evidence_type}
+                                </Badge>
+                                {pos.voting_weight > 1 ? (
+                                  <Badge
+                                    tone="neutral"
+                                    className="rounded-[6px] bg-pousse-soft font-mono text-averse dark:bg-averse-mid dark:text-pousse"
+                                  >
+                                    {pos.voting_weight}x Lead
+                                  </Badge>
+                                ) : null}
+                                {pos.is_designated_dissenter ? (
+                                  <Badge tone="warning" className="rounded-[6px] font-mono">
+                                    Designated Dissenter
+                                  </Badge>
+                                ) : null}
+                              </div>
+                              <p className="text-[11px] text-muted-foreground">{pos.role_title}</p>
+                              <p className="text-foreground">{pos.final_position}</p>
+                            </div>
+                            <span className="mt-0.5 shrink-0 text-muted-foreground">
+                              {isOpen ? (
+                                <ChevronUp className="size-4" aria-hidden="true" />
+                              ) : (
+                                <ChevronDown className="size-4" aria-hidden="true" />
+                              )}
+                            </span>
+                          </button>
+
+                          {isOpen ? (
+                            <div className="mt-3 space-y-2.5 border-t border-border pt-3 text-[11px]">
+                              {restatement ? (
+                                <div className="rounded-xl bg-card p-3">
+                                  <p className="font-mono text-[10px] font-semibold uppercase text-muted-foreground">
+                                    Step 1 · Problem Restate Gate ({restatement.word_count} words)
+                                  </p>
+                                  <p className="mt-1 text-foreground">{restatement.restatement}</p>
+                                  <p className="mt-1 text-muted-foreground">
+                                    {restatement.alternative_framing}
+                                  </p>
+                                </div>
+                              ) : null}
+
+                              <div className="rounded-xl bg-card p-3">
+                                <p className="font-mono text-[10px] font-semibold uppercase text-muted-foreground">
+                                  Round 1 · Blind Position ({pos.round1_stance} · confidence{' '}
+                                  {pos.round1_confidence})
+                                </p>
+                                <p className="mt-1 text-foreground">{pos.round1_thesis}</p>
+                                <p className="mt-1 text-warning-text">
+                                  <strong>Key Risk:</strong> {pos.round1_key_risk}
+                                </p>
+                              </div>
+
+                              {pos.round2_rebuttal ? (
+                                <div className="rounded-xl bg-card p-3">
+                                  <p className="font-mono text-[10px] font-semibold uppercase text-muted-foreground">
+                                    Round 2 · Cross-Examination
+                                  </p>
+                                  <p className="mt-1 text-foreground">
+                                    <strong>Rebuttal:</strong> {pos.round2_rebuttal}
+                                  </p>
+                                  {pos.round2_concession ? (
+                                    <p className="mt-1 text-muted-foreground">
+                                      <strong>Concession:</strong> {pos.round2_concession}
+                                    </p>
+                                  ) : null}
+                                  {pos.round2_novel_claim ? (
+                                    <p className="mt-1 text-heading">
+                                      <strong>Novel Verification Test:</strong>{' '}
+                                      {pos.round2_novel_claim}
+                                    </p>
+                                  ) : null}
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+            </div>
+          ) : (
+            <EmptyState
+              icon={Scale}
+              title="Convene the Rain Advisory Council"
+              description="Pick a deliberation mode and domain triad above to stress-test your next strategic decision with 12 specialized Rain advisors."
+              className="py-10"
+            />
+          )}
+
+          {/* Saved Council Deliberation History */}
+          {councilRuns.length > 0 ? (
+            <section className="space-y-3 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-semibold text-heading">
+                  Recent Council Deliberations ({councilRuns.length})
+                </h3>
+                <span className="font-mono text-xs text-muted-foreground">
+                  Persisted with SHA-256 audit logging
+                </span>
+              </div>
+              <div className="grid gap-2.5 md:grid-cols-2">
+                {councilRuns.map((item) => {
+                  const isActive = activeCouncilRun?.id === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCouncilRunId(item.id);
+                        setExpandedCouncilPersonas({});
+                      }}
+                      className={`rounded-2xl border p-3.5 text-left text-xs transition-all ${
+                        isActive
+                          ? 'border-averse bg-pousse-soft/35 dark:border-pousse dark:bg-averse-mid/40'
+                          : 'border-border bg-background/60 hover:border-averse/40'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          {item.triad_label} · {item.mode}
+                        </span>
+                        <Badge
+                          tone={item.consensus_reached ? 'success' : 'warning'}
+                          className="rounded-[6px] font-mono text-[10px]"
+                        >
+                          {item.consensus_reached ? 'Consensus' : 'Split'}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 line-clamp-2 font-semibold text-heading">
+                        {item.question}
+                      </p>
+                      <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+                        {formatHumanTimestamp(item.created_at)}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
             </section>
           ) : null}
         </TabsContent>

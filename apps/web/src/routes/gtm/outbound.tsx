@@ -14,10 +14,12 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Globe,
   KeyRound,
   Mail,
   MessageSquare,
   Mic,
+  PenLine,
   RefreshCw,
   Send,
   ShieldCheck,
@@ -70,7 +72,133 @@ import {
 } from '@/lib/linkedin-bridge';
 import { listStudioLandings } from '@/lib/lm-studio';
 
-type OutboundTab = 'autopilot' | 'messages' | 'setup' | 'review';
+type OutboundTab = 'autopilot' | 'messages' | 'setup' | 'review' | 'content';
+
+interface HookFormulaItem {
+  id: string;
+  name: string;
+  category: string;
+  primary_goal: 'comments' | 'reposts' | 'likes' | 'saves';
+  reference_lift: string;
+  skeleton: string;
+  why_it_works: string;
+  reach_note_2026: string;
+  example_opener: string;
+}
+
+interface HookCatalogResponse {
+  total: number;
+  hooks: HookFormulaItem[];
+}
+
+interface FirewallFindingItem {
+  code: string;
+  category: string;
+  severity: 'severe' | 'mild';
+  quote: string;
+  detail: string;
+  fix: string;
+}
+
+interface StudioFirewallResult {
+  ok: boolean;
+  verdict: 'pass' | 'warn' | 'block';
+  score: number;
+  severe_count: number;
+  mild_count: number;
+  ai_tells: FirewallFindingItem[];
+  security_blocks: FirewallFindingItem[];
+  paragraph_densities: Array<{
+    paragraph_index: number;
+    density: number;
+    action: 'ok' | 'trim_weakest' | 'rewrite';
+    matches: string[];
+  }>;
+  extracted_links: Array<{ host: string; link: string; authorized: boolean }>;
+  extracted_phones: Array<{ raw: string; authorized: boolean }>;
+  dnc_match: string | null;
+  prompt_leak_detected: boolean;
+  voice_stats: Record<string, number>;
+}
+
+interface StudioDraftResponse {
+  formula: HookFormulaItem;
+  hooks: Array<{
+    id: string;
+    formula_id: string;
+    formula_name: string;
+    primary_goal: string;
+    text: string;
+  }>;
+  hook_diversity: {
+    distinct: boolean;
+    max_overlap: number;
+    limit: number;
+  };
+  post: string;
+  firewall: StudioFirewallResult;
+  judge: {
+    passed: boolean;
+    action: 'ship' | 'revise' | 'hand_to_author';
+    score: number;
+    voice_match_score: number;
+    severe_count: number;
+    mild_count: number;
+    voice_axes: {
+      rhythm: number;
+      vocabulary: number;
+      stance: number;
+      structure: number;
+      specificity: number;
+    };
+    issues: Array<{
+      rule: string;
+      severity: 'severe' | 'mild';
+      quote: string;
+      fix: string;
+      enforced_by_server: boolean;
+    }>;
+    top_fixes: string[];
+  };
+  voice_stats: Record<string, number>;
+  voice_drift: {
+    gold_posts: number;
+    voice_match_score: number;
+    flags: string[];
+    metrics: Record<string, { draft: number; gold_min?: number; gold_max?: number; flag?: string }>;
+  };
+  generated_by: string;
+}
+
+interface FirewallWindowCheckResponse {
+  firewall: StudioFirewallResult;
+  send_window: {
+    timezone: string;
+    confidence: string;
+    local_time: string;
+    local_iso: string;
+    local_weekday: string;
+    in_window: boolean;
+    next_send_at_utc: string;
+    window_hours: string;
+    reason: string;
+  };
+  checked_at: string;
+}
+
+const VOICE_METRIC_LABELS: ReadonlyArray<{ key: string; label: string }> = [
+  { key: 'sentence_words_mean', label: 'Words / sentence' },
+  { key: 'sentence_words_stdev', label: 'Sentence variance' },
+  { key: 'short_sentence_share', label: 'Short sentences' },
+  { key: 'long_sentence_share', label: 'Long sentences' },
+  { key: 'paragraph_sentences_mean', label: 'Sents / paragraph' },
+  { key: 'paragraph_words_mean', label: 'Words / paragraph' },
+  { key: 'blank_line_share', label: 'Blank line ratio' },
+  { key: 'emoji_per_100_words', label: 'Emoji / 100w' },
+  { key: 'question_share', label: 'Question share' },
+  { key: 'em_dash_per_100_words', label: 'Em dash / 100w' },
+  { key: 'list_line_share', label: 'List line share' },
+];
 
 interface BridgeVerifyCheck {
   id: string;
@@ -128,6 +256,11 @@ function resolveTabFromParam(raw: string | null): OutboundTab {
     case 'email':
     case 'deliverability':
       return 'review';
+    case 'content':
+    case 'voice':
+    case 'studio':
+    case 'hooks':
+      return 'content';
     case 'autopilot':
     case 'linkedin':
     default:
@@ -290,12 +423,116 @@ export default function GtmOutboundPage() {
   const mailboxes = useGtmMailboxes();
   const contacts = useGtmContacts(undefined, canReadCrm);
   const schedulingPools = useGtmSchedulingPools(canReadConnections);
-  const voiceProfile = useGtmVoiceProfile(activeTab === 'review');
+  const voiceProfile = useGtmVoiceProfile(activeTab === 'review' || activeTab === 'content');
   const landingsQuery = useQuery({
     queryKey: ['gtm-v2', 'landings'],
     queryFn: ({ signal }) => listStudioLandings(signal),
     retry: false,
   });
+
+  // Content & Voice Studio state + queries
+  const [studioGoalFilter, setStudioGoalFilter] = useState<'all' | 'comments' | 'reposts' | 'likes' | 'saves'>('all');
+  const [studioFormulaId, setStudioFormulaId] = useState<string>('F19');
+  const [studioTopic, setStudioTopic] = useState<string>(
+    'Why European B2B sales teams lose qualified deals during calendar and security handoffs',
+  );
+  const [studioStoryReceipt, setStudioStoryReceipt] = useState<string>(
+    'In Q1 2026 we audited 140 outbound threads across Paris, London, and Stockholm. Messages under 65 words sent inside recipient local office hours hit a 6.8% reply rate compared to 1.4% at 06:30 local time.',
+  );
+  const [studioAudience, setStudioAudience] = useState<string>('Founders & VP Revenue');
+  const [studioDraftResult, setStudioDraftResult] = useState<StudioDraftResponse | null>(null);
+  const [studioEditablePost, setStudioEditablePost] = useState<string>('');
+
+  // Recipient Send-Window & Outbound Firewall Tester state
+  const [testerCity, setTesterCity] = useState<string>('Stockholm, Sweden');
+  const [testerDomain, setTesterDomain] = useState<string>('clara@northwind.se');
+  const [testerSubject, setTesterSubject] = useState<string>('Quick note on EMEA pipeline');
+  const [testerDraft, setTesterDraft] = useState<string>(
+    'Hi Clara,\n\nSaw Northwind hiring 3 EMEA account executives in Stockholm. Happy to share how Elephant keeps outbound messages human and books directly into local calendars.\n\nWorth a 15-minute look next Tuesday?',
+  );
+  const [testerResult, setTesterResult] = useState<FirewallWindowCheckResponse | null>(null);
+
+  const hookCatalogQuery = useQuery({
+    queryKey: ['gtm-v2', 'linkedin', 'content', 'hooks'],
+    queryFn: ({ signal }) =>
+      gtmV2Fetch<HookCatalogResponse>('/linkedin/content/hooks', { signal }),
+    enabled: activeTab === 'content',
+    retry: false,
+  });
+
+  const draftLinkedInPostMutation = useMutation({
+    mutationFn: () =>
+      gtmV2Fetch<StudioDraftResponse>('/linkedin/content/draft', {
+        method: 'POST',
+        body: {
+          topic: studioTopic.trim(),
+          story_receipt: studioStoryReceipt.trim() || undefined,
+          formula_id: studioFormulaId,
+          audience: studioAudience.trim() || undefined,
+        },
+      }),
+    onSuccess: (data) => {
+      setStudioDraftResult(data);
+      setStudioEditablePost(data.post);
+      toast.success({
+        title: `LinkedIn draft judged (${data.judge.score}/10)`,
+        description: data.judge.passed
+          ? 'Passed V3 AI-tell firewall and server rubric.'
+          : `${data.judge.severe_count} severe and ${data.judge.mild_count} mild item(s) flagged.`,
+      });
+    },
+    onError: (err) => {
+      toast.error({
+        title: 'Could not draft LinkedIn post',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    },
+  });
+
+  const firewallCheckMutation = useMutation({
+    mutationFn: () => {
+      const domainOrEmail = testerDomain.trim();
+      const isEmail = domainOrEmail.includes('@');
+      return gtmV2Fetch<FirewallWindowCheckResponse>('/voice/firewall-check', {
+        method: 'POST',
+        body: {
+          subject: testerSubject.trim() || undefined,
+          body: testerDraft.trim(),
+          channel: 'email',
+          recipient_city: testerCity.trim() || undefined,
+          recipient_email: isEmail ? domainOrEmail : undefined,
+          recipient_domain: isEmail ? undefined : domainOrEmail || undefined,
+          booking_url: activeBookingUrl || undefined,
+        },
+      });
+    },
+    onSuccess: (data) => {
+      setTesterResult(data);
+      toast.success({
+        title: `Firewall verdict: ${data.firewall.verdict.toUpperCase()} (${data.firewall.score}/100)`,
+        description: `Recipient timezone: ${data.send_window.timezone}.`,
+      });
+    },
+    onError: (err) => {
+      toast.error({
+        title: 'Could not run firewall check',
+        description: err instanceof Error ? err.message : 'Please try again.',
+      });
+    },
+  });
+
+  const hookCatalog = hookCatalogQuery.data?.hooks ?? [];
+  const filteredHookCatalog = useMemo(
+    () =>
+      studioGoalFilter === 'all'
+        ? hookCatalog
+        : hookCatalog.filter((h) => h.primary_goal === studioGoalFilter),
+    [hookCatalog, studioGoalFilter],
+  );
+  const selectedHookFormula = useMemo(
+    () => hookCatalog.find((h) => h.id === studioFormulaId) ?? hookCatalog[0] ?? null,
+    [hookCatalog, studioFormulaId],
+  );
 
   // Review Queue mutations
   const draftOutbox = useDraftGtmOutbox();
@@ -809,7 +1046,7 @@ export default function GtmOutboundPage() {
         </div>
       </section>
 
-      {/* 4 Clean Self-Explanatory Tabs (Default: Automatic Reach-Out) */}
+      {/* 5 Clean Self-Explanatory Tabs (Default: Automatic Reach-Out) */}
       <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList className="flex h-auto flex-wrap gap-1 rounded-2xl p-1.5">
           <TabsTrigger value="autopilot">
@@ -837,6 +1074,10 @@ export default function GtmOutboundPage() {
                 {needsApprovalCount}
               </span>
             ) : null}
+          </TabsTrigger>
+          <TabsTrigger value="content">
+            <PenLine className="mr-1.5 size-4" aria-hidden="true" />
+            Content &amp; Voice Studio
           </TabsTrigger>
         </TabsList>
 
@@ -1591,6 +1832,633 @@ export default function GtmOutboundPage() {
               </div>
             </section>
           </div>
+        </TabsContent>
+
+        {/* Tab 5: Content & Voice Studio */}
+        <TabsContent value="content" className="mt-5 space-y-6">
+          {/* Panel A: LinkedIn Content & 20-Hook Formula Studio */}
+          <section
+            aria-label="LinkedIn Content and Hook Studio"
+            className="space-y-5 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+              <div>
+                <h2 className="inline-flex items-center gap-2 text-base font-bold text-heading">
+                  <PenLine className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                  LinkedIn Content &amp; 20-Hook Formula Studio
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Pick from 20 proven hook structures, ground your draft in real story receipts, and
+                  score it against your 11-metric voice fingerprint and V3 AI-tell firewall.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['all', 'comments', 'reposts', 'likes', 'saves'] as const).map((goal) => (
+                  <button
+                    key={goal}
+                    type="button"
+                    onClick={() => setStudioGoalFilter(goal)}
+                    className={cn(
+                      'rounded-full px-3 py-1 text-[11px] font-semibold capitalize transition-colors',
+                      studioGoalFilter === goal
+                        ? 'bg-averse text-white dark:bg-pousse dark:text-averse'
+                        : 'border border-border bg-background text-muted-foreground hover:text-heading',
+                    )}
+                  >
+                    {goal}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 20 Hook Formulas Picker */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                  1. Choose a Hook Formula ({filteredHookCatalog.length} / {hookCatalog.length || 20})
+                </span>
+                {selectedHookFormula ? (
+                  <span className="font-mono text-[11px] text-averse dark:text-pousse">
+                    Active: {selectedHookFormula.id} · {selectedHookFormula.name}
+                  </span>
+                ) : null}
+              </div>
+
+              {hookCatalogQuery.isLoading ? (
+                <div className="rounded-2xl border border-border bg-bruine/35 p-4 text-xs text-muted-foreground">
+                  Loading 20 proven hook formulas...
+                </div>
+              ) : filteredHookCatalog.length > 0 ? (
+                <div className="grid max-h-[260px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-4">
+                  {filteredHookCatalog.map((formula) => {
+                    const active = studioFormulaId === formula.id;
+                    return (
+                      <button
+                        key={formula.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setStudioFormulaId(formula.id)}
+                        className={cn(
+                          'flex flex-col justify-between gap-1.5 rounded-2xl border p-3 text-left transition-colors',
+                          active
+                            ? 'border-averse bg-averse text-white shadow-sm dark:border-pousse dark:bg-pousse dark:text-averse'
+                            : 'border-border bg-background/70 text-foreground hover:border-averse/50 hover:bg-bruine/45 dark:hover:bg-muted/60',
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={cn(
+                              'font-mono text-[11px] font-bold',
+                              active ? 'text-pousse dark:text-averse' : 'text-averse dark:text-pousse',
+                            )}
+                          >
+                            {formula.id}
+                          </span>
+                          <span
+                            className={cn(
+                              'rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold capitalize',
+                              active
+                                ? 'bg-white/15 text-white dark:bg-averse/15 dark:text-averse'
+                                : 'bg-bruine/80 text-averse dark:bg-muted dark:text-foreground',
+                            )}
+                          >
+                            {formula.primary_goal}
+                          </span>
+                        </div>
+                        <p className="text-xs font-bold leading-snug">{formula.name}</p>
+                        <p
+                          className={cn(
+                            'font-mono text-[10px]',
+                            active ? 'text-white/75 dark:text-averse/75' : 'text-muted-foreground',
+                          )}
+                        >
+                          {formula.reference_lift}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-dashed border-border bg-bruine/35 p-4 text-xs text-muted-foreground">
+                  Hook catalog is loading or unavailable. You can still draft with formula{' '}
+                  <span className="font-mono font-semibold">{studioFormulaId}</span>.
+                </div>
+              )}
+
+              {selectedHookFormula ? (
+                <div className="rounded-2xl border border-border bg-bruine/45 p-3.5 text-xs dark:bg-muted/35">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-heading">
+                      {selectedHookFormula.id}: {selectedHookFormula.name}
+                    </span>
+                    <span className="font-mono text-[10.5px] text-muted-foreground">
+                      Goal: {selectedHookFormula.primary_goal} · {selectedHookFormula.reference_lift}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-foreground/85">{selectedHookFormula.skeleton}</p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    <strong>Reach note:</strong> {selectedHookFormula.reach_note_2026}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Topic, Audience & Story Receipt Inputs */}
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className="space-y-1 md:col-span-2">
+                <Label htmlFor="studio-topic" className="text-xs">
+                  Topic / Core Thesis
+                </Label>
+                <Input
+                  id="studio-topic"
+                  value={studioTopic}
+                  onChange={(e) => setStudioTopic(e.target.value)}
+                  placeholder="What concrete operational lesson are you writing about?"
+                  className="h-10 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="studio-audience" className="text-xs">
+                  Target Audience
+                </Label>
+                <Input
+                  id="studio-audience"
+                  value={studioAudience}
+                  onChange={(e) => setStudioAudience(e.target.value)}
+                  placeholder="Founders, CROs, RevOps"
+                  className="h-10 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="studio-receipt" className="text-xs">
+                Story Receipt (verified dates, metrics, real moment to ground the post)
+              </Label>
+              <textarea
+                id="studio-receipt"
+                rows={3}
+                value={studioStoryReceipt}
+                onChange={(e) => setStudioStoryReceipt(e.target.value)}
+                placeholder="Paste real numbers, dates, or a concrete customer moment. Elephant refuses to invent ungrounded stats."
+                className="w-full rounded-2xl border border-input bg-background p-3 text-xs leading-relaxed text-foreground focus:border-averse focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-muted-foreground">
+                Generates 3 Jaccard-verified hooks, grounded post copy, 11-metric Voice Match, and
+                server-enforced V3 judge verdict.
+              </span>
+              <Button
+                size="sm"
+                variant="primary"
+                loading={draftLinkedInPostMutation.isPending}
+                disabled={!studioTopic.trim()}
+                onClick={() => draftLinkedInPostMutation.mutate()}
+              >
+                <Sparkles className="size-3.5" aria-hidden="true" />
+                Draft &amp; Judge LinkedIn Post
+              </Button>
+            </div>
+
+            {/* Draft & Judge Output */}
+            {studioDraftResult ? (
+              <div className="space-y-5 border-t border-border pt-5">
+                {/* Summary Score Strip */}
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-bruine/40 p-4 dark:bg-muted/35">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold',
+                        studioDraftResult.judge.passed
+                          ? 'bg-pousse text-averse'
+                          : 'bg-eclaircie-soft text-averse',
+                      )}
+                    >
+                      {studioDraftResult.judge.passed ? (
+                        <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                      ) : (
+                        <AlertTriangle className="size-3.5" aria-hidden="true" />
+                      )}
+                      Judge: {studioDraftResult.judge.action.replace(/_/g, ' ')} ({studioDraftResult.judge.score}/10)
+                    </span>
+
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 font-mono text-xs font-semibold text-heading">
+                      <Mic className="size-3.5 text-averse dark:text-pousse" aria-hidden="true" />
+                      Voice Match: {studioDraftResult.judge.voice_match_score}/100
+                    </span>
+
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs font-semibold',
+                        studioDraftResult.firewall.verdict === 'pass'
+                          ? 'bg-pousse-soft text-averse dark:bg-averse-mid dark:text-pousse'
+                          : studioDraftResult.firewall.verdict === 'warn'
+                            ? 'bg-eclaircie-soft text-averse'
+                            : 'bg-danger-soft text-danger',
+                      )}
+                    >
+                      <ShieldCheck className="size-3.5" aria-hidden="true" />
+                      V3 Firewall: {studioDraftResult.firewall.verdict.toUpperCase()} ({studioDraftResult.firewall.score}/100)
+                    </span>
+
+                    <span className="rounded-full bg-card px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
+                      Hook overlap: {Math.round(studioDraftResult.hook_diversity.max_overlap * 100)}% max (
+                      {studioDraftResult.hook_diversity.distinct ? 'Diverse' : 'Similar'})
+                    </span>
+                  </div>
+
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(studioEditablePost);
+                      toast.success({ title: 'LinkedIn post copied to clipboard' });
+                    }}
+                  >
+                    <Copy className="size-3.5" aria-hidden="true" />
+                    Copy Post
+                  </Button>
+                </div>
+
+                {/* 3 Jaccard-Verified Hook Options */}
+                <div className="space-y-2">
+                  <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    3 Jaccard-Verified Hook Options
+                  </p>
+                  <div className="grid gap-2.5 md:grid-cols-3">
+                    {studioDraftResult.hooks.map((hook) => (
+                      <div
+                        key={hook.id}
+                        className="flex flex-col justify-between gap-2.5 rounded-2xl border border-border bg-background/70 p-3.5"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[10.5px] font-bold text-averse dark:text-pousse">
+                              {hook.formula_id} · {hook.formula_name}
+                            </span>
+                            <Badge tone="neutral" className="rounded-full text-[10px] capitalize">
+                              {hook.primary_goal}
+                            </Badge>
+                          </div>
+                          <p className="text-xs leading-relaxed text-heading">{hook.text}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStudioEditablePost((prev) => {
+                              const parts = prev.split('\n\n');
+                              parts[0] = hook.text;
+                              return parts.join('\n\n');
+                            });
+                            toast.success({ title: `Applied ${hook.formula_id} hook to draft` });
+                          }}
+                          className="self-start rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-semibold text-heading transition-colors hover:border-averse hover:bg-pousse-soft hover:text-averse"
+                        >
+                          Use This Hook
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Full Post Editor + 11-Metric Voice & Judge Breakdown */}
+                <div className="grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="studio-post-output" className="mb-0 text-xs">
+                        Full LinkedIn Post Draft
+                      </Label>
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        {countWords(studioEditablePost)} words · {studioEditablePost.length} chars
+                      </span>
+                    </div>
+                    <textarea
+                      id="studio-post-output"
+                      rows={12}
+                      value={studioEditablePost}
+                      onChange={(e) => setStudioEditablePost(e.target.value)}
+                      className="w-full rounded-2xl border border-input bg-background p-4 text-sm leading-relaxed text-foreground focus:border-averse focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-4">
+                    {/* 5 Voice Axes */}
+                    <div className="rounded-2xl border border-border bg-background/60 p-4">
+                      <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                        Voice Rubric Axes (1 to 5)
+                      </p>
+                      <div className="mt-2.5 grid grid-cols-5 gap-2 text-center">
+                        {(
+                          [
+                            ['Rhythm', studioDraftResult.judge.voice_axes.rhythm],
+                            ['Vocab', studioDraftResult.judge.voice_axes.vocabulary],
+                            ['Stance', studioDraftResult.judge.voice_axes.stance],
+                            ['Structure', studioDraftResult.judge.voice_axes.structure],
+                            ['Specifics', studioDraftResult.judge.voice_axes.specificity],
+                          ] as const
+                        ).map(([label, val]) => (
+                          <div
+                            key={label}
+                            className="rounded-xl border border-border bg-card px-2 py-2"
+                          >
+                            <p className="font-mono text-sm font-bold text-heading">{val}/5</p>
+                            <p className="text-[10px] text-muted-foreground">{label}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 11-Metric Voice Fingerprint */}
+                    <div className="rounded-2xl border border-border bg-background/60 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                          11-Metric Voice Fingerprint
+                        </p>
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          {studioDraftResult.voice_drift.gold_posts} gold sample(s)
+                        </span>
+                      </div>
+                      <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-[11px]">
+                        {VOICE_METRIC_LABELS.map((item) => {
+                          const row = studioDraftResult.voice_drift.metrics[item.key];
+                          const val = row?.draft ?? studioDraftResult.voice_stats[item.key] ?? 0;
+                          const flagged = Boolean(row?.flag);
+                          return (
+                            <div
+                              key={item.key}
+                              className={cn(
+                                'flex items-center justify-between rounded-lg border px-2.5 py-1.5',
+                                flagged
+                                  ? 'border-eclaircie bg-eclaircie-soft/40 text-averse'
+                                  : 'border-border bg-card text-foreground',
+                              )}
+                            >
+                              <span className="truncate text-[10.5px] text-muted-foreground">
+                                {item.label}
+                              </span>
+                              <span className="font-mono font-semibold tabular-nums">{val}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Judge Issues / Top Fixes */}
+                    {studioDraftResult.judge.issues.length > 0 ? (
+                      <div className="rounded-2xl border border-border bg-eclaircie-soft/35 p-4 text-xs">
+                        <p className="font-bold text-heading">
+                          Server-Enforced Judge Findings ({studioDraftResult.judge.issues.length})
+                        </p>
+                        <ul className="mt-2 space-y-1.5">
+                          {studioDraftResult.judge.issues.slice(0, 4).map((issue, idx) => (
+                            <li key={`${issue.rule}_${idx}`} className="text-[11px] text-foreground">
+                              <strong className="font-mono">
+                                {issue.rule} [{issue.severity}]
+                              </strong>
+                              : {issue.fix}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 rounded-2xl border border-pousse/50 bg-pousse-soft/35 p-3.5 text-xs font-semibold text-averse">
+                        <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+                        <span>Zero AI tells, zero em dashes, zero ungrounded claims detected.</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </section>
+
+          {/* Panel B: Recipient Send-Window & Outbound Firewall Tester */}
+          <section
+            aria-label="Recipient Send-Window and Outbound Firewall Tester"
+            className="space-y-4 rounded-3xl border border-border bg-card p-6 shadow-(--shadow-card)"
+          >
+            <div>
+              <h2 className="inline-flex items-center gap-2 text-base font-bold text-heading">
+                <Globe className="size-4 text-averse dark:text-pousse" aria-hidden="true" />
+                Recipient Send-Window &amp; Outbound Firewall Tester
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Infer recipient IANA timezone and office-hours window from city or domain, and scan
+                drafts for V3 AI tells, alien links, phone leaks, DNC rules, and 12-word prompt leaks.
+              </p>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className="space-y-1">
+                <Label htmlFor="fw-city" className="text-xs">
+                  Prospect City / Region
+                </Label>
+                <Input
+                  id="fw-city"
+                  value={testerCity}
+                  onChange={(e) => setTesterCity(e.target.value)}
+                  placeholder="Paris, France or Austin, TX"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="fw-domain" className="text-xs">
+                  Prospect Domain or Email
+                </Label>
+                <Input
+                  id="fw-domain"
+                  value={testerDomain}
+                  onChange={(e) => setTesterDomain(e.target.value)}
+                  placeholder="clara@northwind.se or payhawk.co.uk"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="fw-subject" className="text-xs">
+                  Draft Subject (optional)
+                </Label>
+                <Input
+                  id="fw-subject"
+                  value={testerSubject}
+                  onChange={(e) => setTesterSubject(e.target.value)}
+                  placeholder="Quick question on Q3 expansion"
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="fw-body" className="text-xs">
+                Draft Outbound Message
+              </Label>
+              <textarea
+                id="fw-body"
+                rows={4}
+                value={testerDraft}
+                onChange={(e) => setTesterDraft(e.target.value)}
+                placeholder="Paste any cold email or LinkedIn DM to test V3 AI-tell density and anti-injection safety..."
+                className="w-full rounded-2xl border border-input bg-background p-3.5 text-xs leading-relaxed text-foreground focus:border-averse focus:outline-none"
+              />
+            </div>
+
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                variant="primary"
+                loading={firewallCheckMutation.isPending}
+                disabled={!testerDraft.trim()}
+                onClick={() => firewallCheckMutation.mutate()}
+              >
+                <ShieldCheck className="size-3.5" aria-hidden="true" />
+                Check Send-Window &amp; Firewall
+              </Button>
+            </div>
+
+            {testerResult ? (
+              <div className="grid gap-4 border-t border-border pt-4 lg:grid-cols-2">
+                {/* Recipient Office-Hours Result Card */}
+                <div className="space-y-3 rounded-2xl border border-border bg-bruine/40 p-4 dark:bg-muted/35">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-heading">
+                      <Clock className="size-3.5 text-averse dark:text-pousse" aria-hidden="true" />
+                      Recipient Local Office Hours
+                    </span>
+                    <span
+                      className={cn(
+                        'rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-bold',
+                        testerResult.send_window.in_window
+                          ? 'bg-pousse text-averse'
+                          : 'bg-eclaircie-soft text-averse',
+                      )}
+                    >
+                      {testerResult.send_window.in_window ? 'In Office Hours' : 'Queued for Next Window'}
+                    </span>
+                  </div>
+
+                  <dl className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-xl border border-border bg-card p-2.5">
+                      <dt className="font-mono text-[10px] uppercase text-muted-foreground">
+                        Timezone
+                      </dt>
+                      <dd className="mt-0.5 font-mono font-semibold text-heading">
+                        {testerResult.send_window.timezone}
+                      </dd>
+                    </div>
+                    <div className="rounded-xl border border-border bg-card p-2.5">
+                      <dt className="font-mono text-[10px] uppercase text-muted-foreground">
+                        Local Time
+                      </dt>
+                      <dd className="mt-0.5 font-mono font-semibold text-heading tabular-nums">
+                        {testerResult.send_window.local_time}
+                      </dd>
+                    </div>
+                    <div className="rounded-xl border border-border bg-card p-2.5">
+                      <dt className="font-mono text-[10px] uppercase text-muted-foreground">
+                        Next Safe UTC Send
+                      </dt>
+                      <dd className="mt-0.5 truncate font-mono text-[11px] font-semibold text-heading tabular-nums">
+                        {testerResult.send_window.next_send_at_utc}
+                      </dd>
+                    </div>
+                    <div className="rounded-xl border border-border bg-card p-2.5">
+                      <dt className="font-mono text-[10px] uppercase text-muted-foreground">
+                        Window / Confidence
+                      </dt>
+                      <dd className="mt-0.5 font-mono text-[11px] font-semibold text-heading">
+                        {testerResult.send_window.window_hours} ({testerResult.send_window.confidence})
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    {testerResult.send_window.reason}
+                  </p>
+                </div>
+
+                {/* Firewall Safety Verdict Card */}
+                <div className="space-y-3 rounded-2xl border border-border bg-bruine/40 p-4 dark:bg-muted/35">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-heading">
+                      <ShieldCheck className="size-3.5 text-averse dark:text-pousse" aria-hidden="true" />
+                      V3 Outbound Firewall Safety
+                    </span>
+                    <span
+                      className={cn(
+                        'rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-bold uppercase',
+                        testerResult.firewall.verdict === 'pass'
+                          ? 'bg-pousse text-averse'
+                          : testerResult.firewall.verdict === 'warn'
+                            ? 'bg-eclaircie-soft text-averse'
+                            : 'bg-danger-soft text-danger',
+                      )}
+                    >
+                      {testerResult.firewall.verdict} · {testerResult.firewall.score}/100
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div className="rounded-xl border border-border bg-card p-2.5">
+                      <span className="text-muted-foreground">AI Tells Flagged:</span>{' '}
+                      <strong className="font-mono text-heading">
+                        {testerResult.firewall.ai_tells.length}
+                      </strong>
+                    </div>
+                    <div className="rounded-xl border border-border bg-card p-2.5">
+                      <span className="text-muted-foreground">Security Blocks:</span>{' '}
+                      <strong className="font-mono text-heading">
+                        {testerResult.firewall.security_blocks.length}
+                      </strong>
+                    </div>
+                    <div className="rounded-xl border border-border bg-card p-2.5">
+                      <span className="text-muted-foreground">DNC Match:</span>{' '}
+                      <strong className="font-mono text-heading">
+                        {testerResult.firewall.dnc_match ?? 'Clear'}
+                      </strong>
+                    </div>
+                    <div className="rounded-xl border border-border bg-card p-2.5">
+                      <span className="text-muted-foreground">Prompt Leak (12w):</span>{' '}
+                      <strong className="font-mono text-heading">
+                        {testerResult.firewall.prompt_leak_detected ? 'Blocked' : 'Clear'}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {testerResult.firewall.security_blocks.length > 0 ||
+                  testerResult.firewall.ai_tells.length > 0 ? (
+                    <ul className="space-y-1.5 text-[11px]">
+                      {[
+                        ...testerResult.firewall.security_blocks,
+                        ...testerResult.firewall.ai_tells,
+                      ]
+                        .slice(0, 5)
+                        .map((finding, idx) => (
+                          <li
+                            key={`${finding.code}_${idx}`}
+                            className={cn(
+                              'rounded-xl border p-2.5',
+                              finding.severity === 'severe'
+                                ? 'border-danger/40 bg-danger-soft/30 text-heading'
+                                : 'border-eclaircie/50 bg-eclaircie-soft/30 text-heading',
+                            )}
+                          >
+                            <span className="font-mono font-bold uppercase">
+                              [{finding.severity}] {finding.code}
+                            </span>
+                            : {finding.detail}
+                          </li>
+                        ))}
+                    </ul>
+                  ) : (
+                    <div className="flex items-center gap-2 rounded-xl border border-pousse/50 bg-pousse-soft/40 p-3 text-xs font-semibold text-averse">
+                      <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+                      <span>All V3 AI-tell, link exfiltration, phone, DNC, and prompt-leak checks passed.</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </section>
         </TabsContent>
       </Tabs>
     </div>

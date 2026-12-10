@@ -171,4 +171,30 @@ describe('Elephant Wave 6: Sales Velocity, Signed Releases, Live Trust Center, C
     );
     expect(pushRes.status).toBe(201);
   });
+
+  it('rejects signed-release checksums that are not 64 hex chars', async () => {
+    const chRes = await req(
+      '/api/velocity/releases/channels',
+      { method: 'POST', body: JSON.stringify({ productName: 'Checksum Gate Agent' }) },
+      admin.cookie,
+    );
+    expect(chRes.status).toBe(201);
+    const { channel } = (await chRes.json()) as { channel: { id: string } };
+
+    const bad = await req(
+      '/api/velocity/releases/versions',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          channelId: channel.id,
+          version: '9.9.9',
+          osTarget: 'linux_x64',
+          filename: 'elephant.bin',
+          sha256: 'deadbeef',
+        }),
+      },
+      admin.cookie,
+    );
+    expect(bad.status).toBe(400);
+  });
 });

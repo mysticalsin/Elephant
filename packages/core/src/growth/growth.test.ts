@@ -72,4 +72,72 @@ describe('Wave 5 Outbound, Viral PLG, Partners & Events (#34-#40)', () => {
     expect(brief.roiSummary).toContain('$420,000');
     expect(brief.securitySummary).toContain('Clickwrap NDA signed');
   });
+
+  it('unsubscribes on CAN-SPAM opt-out phrases and keeps low-heat enrollments active (#34)', () => {
+    for (const text of ['STOP', 'Please unsubscribe', 'opt out', 'remove me', 'Not Interested']) {
+      expect(shouldAutoPauseEnrollment({ heatScore: 80, roomOpened: true, repliedText: text }).action).toBe(
+        'unsubscribed',
+      );
+    }
+    expect(shouldAutoPauseEnrollment({ heatScore: 12, roomOpened: false, repliedText: 'Sounds good next week' }).action).toBe(
+      'replied',
+    );
+    expect(shouldAutoPauseEnrollment({ heatScore: 50, roomOpened: false }).action).toBe('paused_engaged');
+    expect(shouldAutoPauseEnrollment({ heatScore: 49, roomOpened: false }).action).toBe('keep_active');
+  });
+
+  it('never interpolates the QR payload into SVG markup and is deterministic per URL (#38)', () => {
+    const xss = 'https://evil.example/"><script>alert(1)</script>';
+    const svg = generateEventQrSvg(xss);
+    expect(svg).not.toContain('<script>');
+    expect(svg).not.toContain(xss);
+    expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(generateEventQrSvg('https://elephant.example/a')).toBe(generateEventQrSvg('https://elephant.example/a'));
+    expect(generateEventQrSvg('https://elephant.example/a')).not.toBe(generateEventQrSvg('https://elephant.example/b'));
+  });
+
+  it('returns null for empty booking pools and round-robins equal segment matches (#39)', () => {
+    expect(routeSmartBooking([], { industry: 'logistics' })).toBeNull();
+
+    const lighter = routeSmartBooking(
+      [
+        {
+          id: 'busy',
+          ownerName: 'Alex',
+          ownerEmail: 'a@m.com',
+          bookingUrl: 'https://cal.com/alex',
+          segmentRulesJson: { industry: 'Logistics' },
+          roundRobinWeight: 1,
+          bookingsCount: 8,
+        },
+        {
+          id: 'free',
+          ownerName: 'Sam',
+          ownerEmail: 's@m.com',
+          bookingUrl: 'https://cal.com/sam',
+          segmentRulesJson: { industry: 'logistics' },
+          roundRobinWeight: 2,
+          bookingsCount: 1,
+        },
+      ],
+      { industry: 'LOGISTICS' },
+    );
+    expect(lighter?.id).toBe('free');
+  });
+
+  it('falls back executive-brief copy when ROI, NDA, or MAP progress is missing (#40)', () => {
+    const brief = buildExecutiveBriefSummary({
+      accountName: 'Acme',
+      championName: '',
+      bossTitle: 'CFO',
+      roiAnnualSavingsUsd: 0,
+      milestonesDone: 0,
+      milestonesTotal: 0,
+      ndaSigned: false,
+    });
+    expect(brief.headline).toContain('Acme');
+    expect(brief.roiSummary).toContain('your evaluation lead');
+    expect(brief.securitySummary).toContain('Clickwrap NDA ready');
+    expect(brief.timelineSummary).toContain('30-day bounded pilot');
+  });
 });

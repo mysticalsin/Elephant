@@ -63,4 +63,42 @@ describe('Wave 7 Platform Moat, Ecosystem & Scale engines (#46-#50)', () => {
     expect(q.warnings.length).toBeGreaterThanOrEqual(3);
     expect(BUILTIN_STUDIO_TEMPLATES).toHaveLength(4);
   });
+
+  it('treats exact 100% usage as at-cap not over-quota, and warns from 90% seats / 85% storage (#49)', () => {
+    const atCap = evaluateQuotaUsage({
+      seatsUsed: 25,
+      seatLimit: 25,
+      storageBytesUsed: 85 * 1024 * 1024 * 1024,
+      storageGbLimit: 100,
+      roomsUsed: 90,
+      roomsLimit: 100,
+    });
+    expect(atCap.seatsUsedPct).toBe(100);
+    expect(atCap.overQuota).toBe(false);
+    expect(atCap.warnings.some((w) => w.startsWith('Seats at'))).toBe(true);
+    expect(atCap.warnings.some((w) => w.startsWith('R2 storage'))).toBe(true);
+    expect(atCap.warnings.some((w) => w.startsWith('Deal Rooms'))).toBe(true);
+
+    const underWarn = evaluateQuotaUsage({
+      seatsUsed: 22,
+      seatLimit: 25,
+      storageBytesUsed: 84 * 1024 * 1024 * 1024,
+      storageGbLimit: 100,
+      roomsUsed: 89,
+      roomsLimit: 100,
+    });
+    expect(underWarn.overQuota).toBe(false);
+    expect(underWarn.warnings).toEqual([]);
+
+    const zeroLimits = evaluateQuotaUsage({
+      seatsUsed: 0,
+      seatLimit: 0,
+      storageBytesUsed: 0,
+      storageGbLimit: 0,
+      roomsUsed: 0,
+      roomsLimit: 0,
+    });
+    expect(zeroLimits.seatsUsedPct).toBe(0);
+    expect(zeroLimits.overQuota).toBe(false);
+  });
 });

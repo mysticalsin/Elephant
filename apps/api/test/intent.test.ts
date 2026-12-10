@@ -207,4 +207,17 @@ describe('Elephant Wave 3: Buyer Intent, Signal Intelligence & RevOps (#19-#25)'
     expect(overview.signalEvents.length).toBeGreaterThanOrEqual(2);
     expect(overview.renewals.length).toBeGreaterThanOrEqual(1);
   });
+
+  it('rejects public access-renewal requests with an invalid requester email', async () => {
+    const res = await req('/api/public/access-renewals', {
+      method: 'POST',
+      body: JSON.stringify({
+        targetKind: 'deal_room',
+        targetId: '01ARYZ6S41TSV4RRFFQ69G5FAV',
+        requesterEmail: 'not-an-email',
+        requesterName: 'Dana',
+      }),
+    });
+    expect(res.status).toBe(400);
+  });
 });

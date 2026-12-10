@@ -109,4 +109,58 @@ describe('Wave 4 Content Factory & Living Proof Graph (#5, #6, #26-#33)', () => 
     expect(call.quotes.length).toBeGreaterThan(0);
     expect(call.painPoints.length).toBeGreaterThan(0);
   });
+
+  it('skips CSV headers and short questions, and caps RFP ingest at 200 rows (#29)', () => {
+    const parsed = parseRfpCsv('Category,Question\nSecurity,ok\nSecurity,Do you support SSO?\n\n');
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.question).toBe('Do you support SSO?');
+
+    const overCap = parseRfpCsv(['Question', ...Array.from({ length: 205 }, (_, i) => `Q${String(i).padStart(3, '0')} extra`)].join('\n'));
+    expect(overCap).toHaveLength(200);
+  });
+
+  it('fails closed on RFP answers with no grounded evidence (#29)', () => {
+    const solved = solveRfpQuestions(
+      [{ category: 'Security', question: 'Do you support Mars orbital hosting?' }],
+      [{ id: 'f1', title: 'Billing FAQ', text: 'Invoices are issued monthly in EUR.' }],
+    );
+    expect(solved).toHaveLength(1);
+    expect(solved[0]?.needsReview).toBe(true);
+    expect(solved[0]?.confidence).toBe('low');
+    expect(solved[0]?.citations).toEqual([]);
+    expect(solved[0]?.answer).toContain('Requires SME review');
+    expect(solved[0]?.answer).not.toContain('Invoices are issued');
+  });
+
+  it('ignores stale claims, matching values, and sub-1% numeric drift (#32)', () => {
+    const none = detectClaimContradictions([
+      { id: 'c1', metricKey: 'Uptime_SLA', metricValue: '99.9', metricUnit: '%', claimText: 'a', status: 'current' },
+      { id: 'c2', metricKey: 'uptime_sla', metricValue: ' 99.9 ', metricUnit: '%', claimText: 'b', status: 'current' },
+      { id: 'c3', metricKey: 'uptime_sla', metricValue: '95.0', metricUnit: '%', claimText: 'stale', status: 'stale' },
+      { id: 'c4', metricKey: 'uptime_sla', metricValue: '99.91', metricUnit: '%', claimText: 'drift', status: 'current' },
+    ]);
+    expect(none).toHaveLength(0);
+
+    const high = detectClaimContradictions([
+      { id: 'a', metricKey: 'savings', metricValue: '$100,000', metricUnit: '', claimText: 'a', status: 'current' },
+      { id: 'b', metricKey: 'savings', metricValue: '$80,000', metricUnit: '', claimText: 'b', status: 'current' },
+    ]);
+    expect(high).toHaveLength(1);
+    expect(high[0]?.severity).toBe('high');
+  });
+
+  it('classifies API secrets as redaction targets and emits a no-op filter when empty (#28)', () => {
+    const track = buildRedactionTrack({
+      detections: [
+        { text: 'sk_live_abcdefghijklmnopqrstuv', source: 'screen', startMs: 1000, endMs: 4000 },
+        { text: 'secret@client.com', source: 'speech', startMs: 2000 },
+      ],
+    });
+    expect(track.blurBoxes[0]?.reason).toBe('secret');
+    expect(track.audioBleeps).toHaveLength(1);
+    expect(track.ffmpegFilterGraph).toContain('drawbox=');
+
+    const empty = buildRedactionTrack({ detections: [] });
+    expect(empty.ffmpegFilterGraph).toBe('null');
+  });
 });
